@@ -154,7 +154,7 @@ function RegistrationPanel() {
           <div className="mt-4 flex flex-wrap gap-1.5">
             {allowed.map((no) => {
               const t = s.teams[no]!;
-              return <span key={no} title={t.members?.join(', ') ?? 'Not registered'} className={cx('grid h-10 w-12 place-items-center rounded-lg border font-[family-name:var(--font-display)] font-bold num', t.members ? online.has(no) ? 'border-ok bg-ok/15 text-ok' : 'border-info bg-info/10 text-info' : 'border-line text-dim')}>{no}</span>;
+              return <span key={no} title={t.members ? `${E.teamName(s, no)}: ${t.members.join(', ')}${t.selfie ? '' : ' (no selfie yet)'}` : 'Not registered'} className={cx('relative grid h-10 w-12 place-items-center rounded-lg border font-[family-name:var(--font-display)] font-bold num', t.members ? online.has(no) ? 'border-ok bg-ok/15 text-ok' : 'border-info bg-info/10 text-info' : 'border-line text-dim')}>{no}{t.members && t.selfie && <span className="absolute -right-1 -top-1 text-[10px]">📸</span>}</span>;
             })}
           </div>
           <div className="mt-6 flex flex-wrap gap-2">
@@ -163,7 +163,12 @@ function RegistrationPanel() {
             <Btn variant="outline" onClick={() => act((x) => E.startPractice(x, serverNow()), 'Practice started.')}>Start practice auction</Btn>
             <Btn variant="primary" size="lg" onClick={async () => { if (await confirmDialog('Start the actual event?', `Every registered team (${regs.length}) gets ${E.money(s.cfg.purse)} and 0 points. Registration closes. This can't be undone.`, 'Start event', false)) act((x) => E.startLive(x, serverNow()), 'The event is live!'); }}>▶ Start actual event</Btn>
           </div>
-          <p className="mt-3 text-xs text-dim">Show the projector (button at the top) so teams can scan the QR code. Teams type their team number, four names and a PIN.</p>
+          <p className="mt-3 text-xs text-dim">Show the projector (button at the top) so teams can scan the QR code. Teams enter a team name, four names, college and a PIN, take a team selfie and get their access pass. Team numbers are given out automatically. 📸 = selfie uploaded.</p>
+          {regs.length > 0 && (
+            <div className="mt-4 grid max-h-64 gap-1 overflow-auto text-sm scroll-thin">
+              {regs.map((t) => <div key={t.no} className="flex gap-2 rounded-lg bg-ink/40 px-2 py-1"><b className="w-10 text-info num">T{t.no}</b><b className="truncate">{E.teamName(s, t.no)}</b><span className="truncate text-muted">{t.members!.join(', ')}</span><span className="ml-auto shrink-0">{t.selfie ? '📸' : <span className="text-warn">no selfie</span>}</span></div>)}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -375,7 +380,8 @@ function SoldCtl({ l }: { l: Lot }) {
   return (
     <div className="text-center">
       <div className="font-[family-name:var(--font-display)] text-5xl font-bold gold-text">SOLD! 🔨</div>
-      <div className="mt-2 flex items-center justify-center gap-3 text-2xl"><TeamBadge no={l.owner} size="lg" /> for <b className="num">{E.money(l.price ?? 0)}</b></div>
+      <div className="mt-2 flex items-center justify-center gap-3 text-2xl"><TeamBadge no={l.owner} size="lg" /> <b>{E.teamName(s, l.owner!)}</b> for <b className="num">{E.money(l.price ?? 0)}</b></div>
+      <p className="mt-2 text-sm text-info">The question goes to their phone only. The projector shows it with the answer when the timer ends.</p>
       <p className="mt-1 text-sm text-muted">Team {l.owner} now has {E.money(E.purseOf(s, l.owner!, l.practice))} left.</p>
       <Btn variant="primary" size="xl" className="mt-6" onClick={() => act((x) => E.revealChallenge(x, serverNow()))}>REVEAL QUESTION · {Math.min(10, s.cfg.answerSec)} s</Btn>
       {s.cfg.auto && <p className="mt-2 text-xs text-dim">Auto-reveal is on: the challenge starts by itself in a few seconds.</p>}
@@ -419,7 +425,7 @@ function AnswerCtl({ l }: { l: Lot }) {
               <div key={i} className={cx('rounded-lg border px-3 py-1.5 text-sm', i === q.answer ? 'border-ok bg-ok/10 text-ok' : 'border-line')}>{String.fromCharCode(65 + i)}. {o}{i === q.answer ? ' ✓' : ''}</div>
             ))}
           </div>
-          <p className="mt-3 text-sm"><b className="num text-info">{n}</b> / {eligible} answers locked in. Scored automatically when the timer ends.</p>
+          <p className="mt-3 text-sm"><b className="num text-info">{n}</b> / {eligible} answers locked in. Scored automatically as soon as everyone has answered (or the timer ends). Only {w.elig === 'owner' ? 'their phone' : 'the answering phones'} can see the question; the projector shows it with the answer afterwards.</p>
         </div>
       </div>
       <div className="mt-4">
@@ -453,14 +459,14 @@ function ResultsCtl({ l }: { l: Lot }) {
           <Label>Correct answer</Label>
           <div className="font-[family-name:var(--font-display)] text-4xl font-bold text-ok">{r.answer}</div>
           {r.explain && <p className="mt-1 text-muted">{r.explain}</p>}
-          {r.ownerCorrect !== null && <p className="mt-2">Team {l.owner}: <b className={r.ownerCorrect ? 'text-ok' : 'text-live'}>{r.ownerCorrect ? 'correct' : 'wrong or no answer'}</b>{r.stealTried ? ' · then opened to everyone' : ''}</p>}
+          {r.ownerCorrect !== null && <p className="mt-2">{E.teamName(s, l.owner!)} (T{l.owner}): <b className={r.ownerCorrect ? 'text-ok' : 'text-live'}>{r.ownerCorrect ? 'correct' : 'wrong or no answer'}</b>{r.stealTried ? ' · then opened to everyone' : ''}</p>}
           <p className="mt-1 text-sm text-dim">{r.submitted} answers · {r.correct} correct</p>
         </div>
         <div>
           <Label>Points awarded ({total})</Label>
           <div className="mt-1 flex max-h-56 flex-wrap gap-1.5 overflow-auto">
             {r.scores.length === 0 && <span className="text-muted">Nobody scored.</span>}
-            {r.scores.map((x) => <span key={x.team + x.role} className="rounded-lg border border-ok/40 bg-ok/10 px-2 py-1 text-sm"><b>T{x.team}</b> +{x.pts}{x.role === 'owner' ? ' (winner)' : ''}</span>)}
+            {r.scores.map((x) => <span key={x.team + x.role} className="rounded-lg border border-ok/40 bg-ok/10 px-2 py-1 text-sm"><b>{E.teamName(s, x.team)}</b> +{x.pts}{x.role === 'owner' ? ' (winner)' : x.role === 'steal' ? ' (steal)' : ''}</span>)}
           </div>
         </div>
       </div>
@@ -483,17 +489,18 @@ function FinalPanel() {
   return (
     <div className="panel p-6">
       <h2 className="font-[family-name:var(--font-display)] text-4xl font-bold uppercase">Final results</h2>
-      <p className="text-muted">Final points = points + {s.cfg.conv} per full ₹1 Cr left in the purse.</p>
+      <p className="text-muted">Ranked on points only (money left in the purse does not count). Ties: more correct answers, then whoever reached the score first.</p>
+      <p className="mt-1 text-sm text-info">Every team's memories (pass, question cards, scorecard, LinkedIn post) are unlocked on their phones now.</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {steps.map((t, i) => <Btn key={i} variant={s.finalStep === i ? 'gold' : i === s.finalStep + 1 ? 'primary' : 'subtle'} onClick={() => act((x) => E.setFinalStep(x, i))}>{t}</Btn>)}
       </div>
       <div className="mt-5 overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
-          <thead><tr className="label border-b border-line text-left"><th className="p-2">#</th><th className="p-2">Team</th><th className="p-2 text-right">Points</th><th className="p-2 text-right">Purse left</th><th className="p-2 text-right">Cash pts</th><th className="p-2 text-right">Final</th></tr></thead>
+          <thead><tr className="label border-b border-line text-left"><th className="p-2">#</th><th className="p-2">Team</th><th className="p-2 text-right">Correct</th><th className="p-2 text-right">Purse left (not scored)</th><th className="p-2 text-right">Points</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.team} className={cx('border-b border-line/50', r.rank <= 3 && 'bg-gold/5')}>
-              <td className="p-2 font-bold num">{r.rank}</td><td className="p-2"><b>Team {r.team}</b> <span className="text-dim">{r.members.join(', ')}</span></td>
-              <td className="p-2 text-right num">{r.points}</td><td className="p-2 text-right num">{E.money(r.purse)}</td><td className="p-2 text-right num">{r.cashPts}</td><td className="p-2 text-right font-bold text-gold num">{r.final}</td>
+              <td className="p-2 font-bold num">{r.rank}</td><td className="p-2"><b>{r.name}</b> <span className="text-dim">T{r.team} · {r.members.join(', ')}</span></td>
+              <td className="p-2 text-right num">{r.correct}</td><td className="p-2 text-right text-muted num">{E.money(r.purse)}</td><td className="p-2 text-right font-bold text-gold num">{r.points}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -539,7 +546,7 @@ function BoardPanel() {
           <div key={r.team} className={cx('grid grid-cols-[1.8rem_auto_1fr_auto_auto] items-center gap-2 rounded-lg px-2 py-1 text-sm', r.rank <= 3 ? 'bg-gold/10' : 'bg-panel-2/50')}>
             <span className="font-bold text-muted num">{r.rank}</span>
             <span className={cx('h-2 w-2 rounded-full', online.has(r.team) ? 'bg-ok' : 'bg-line-2')} />
-            <span className="font-semibold">Team {r.team}</span>
+            <span className="min-w-0 truncate font-semibold"><span className="text-dim">T{r.team}</span> {r.name}</span>
             <span className="text-right font-bold num">{r.points}</span>
             <span className="w-20 text-right text-muted num">{E.money(r.purse)}</span>
           </div>

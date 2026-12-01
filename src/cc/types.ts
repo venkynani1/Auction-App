@@ -39,6 +39,8 @@ export interface LotResult {
   submitted: number;
   correct: number;
   stealTried: boolean;
+  /** what each team answered (text), for the teams' memories */
+  picks?: Record<string, string>;
 }
 
 export interface Lot {
@@ -82,7 +84,13 @@ export interface Current {
   shownAt: number;             // when this state started (for animations)
 }
 
-export interface TeamRec { no: number; members: string[] | null; regAt: number | null; eligible: boolean }
+export interface TeamRec {
+  no: number; members: string[] | null; regAt: number | null; eligible: boolean;
+  name?: string;          // team name chosen at registration
+  college?: string;
+  mk?: string;            // memories key: teammates open #mem/CODE/KEY to get the pass + memories
+  selfie?: boolean;       // the team uploaded its selfie
+}
 
 export interface Entry { id: string; at: number; team: number; purse: number; points: number; reason: string; lotId: string | null; practice: boolean }
 export interface Audit { at: number; action: string; detail: string }
@@ -155,15 +163,17 @@ export interface PubLot {
   practice: boolean;
   shownAt: number;
 }
+/** The open answer window. The question itself is NOT public: only eligible teams get it in their private data. */
 export interface PubQuestion {
   lotId: string; win: string; n: 1 | 2; elig: Window['elig']; owner: number | null; reward: number;
   deadline: number; opened: number;
-  title: string; category: string; prompt: string; code: string; image: string;
-  type: Question['type']; options: string[];
+  title: string; category: string; type: Question['type'];
   submitted: number;
 }
-export interface PubRow { team: number; points: number; purse: number; rank: number }
-export interface PubFinal { step: number; rows: (PubRow & { final: number; cashPts: number; members: string[] })[] }
+/** The question text a team needs to answer (private to eligible teams while the window is open, public once it closes). */
+export interface QText { prompt: string; code: string; image: string; type: Question['type']; options: string[] }
+export interface PubRow { team: number; name: string; points: number; purse: number; rank: number; correct: number }
+export interface PubFinal { step: number; rows: (PubRow & { final: number; members: string[] })[] }
 
 export interface Pub {
   v: 1;
@@ -176,7 +186,8 @@ export interface Pub {
   cfg: { purse: number; inc: number; incCr: number; answerSec: number; auctionSec: number; share: number; stealShare: number; conv: number; sound: boolean };
   lot: PubLot | null;
   q: PubQuestion | null;
-  res: (LotResult & { lotId: string }) | null;
+  res: (LotResult & { lotId: string; q: QText | null; answerIdx: number | null }) | null;
+  names: Record<string, string>;   // team number → team name
   board: PubRow[] | null;
   history: { label: string; title: string; team: number | null; price: number | null; status: LotStatus }[];
   final: PubFinal | null;
@@ -186,7 +197,11 @@ export interface Pub {
 
 export interface Priv {
   no: number;
+  name: string;
   members: string[];
+  mk: string | null;
+  /** the question, only while this team may answer it */
+  q: (QText & { win: string }) | null;
   purse: number; points: number; practice: boolean;
   buys: { label: string; title: string; price: number; pts: number }[];
   last: { lotId: string; pts: number; correct: boolean | null } | null;
@@ -203,20 +218,28 @@ export function normPub(p: Pub | null): Pub | null {
     high: n(p.lot.high), verbal: p.lot.verbal ? { team: n(p.lot.verbal.team), amount: n(p.lot.verbal.amount) } : null, vault: n(p.lot.vault),
     category: p.lot.category ?? '', difficulty: p.lot.difficulty ?? '', practice: !!p.lot.practice,
   } : null;
-  const q = p.q ? { ...p.q, owner: n(p.q.owner), options: a(p.q.options), code: p.q.code ?? '', image: p.q.image ?? '', category: p.q.category ?? '' } : null;
-  const res = p.res ? { ...p.res, ownerCorrect: n(p.res.ownerCorrect), scores: a(p.res.scores), explain: p.res.explain ?? '', stealTried: !!p.res.stealTried } : null;
+  const q = p.q ? { ...p.q, owner: n(p.q.owner), category: p.q.category ?? '' } : null;
+  const res = p.res ? {
+    ...p.res, ownerCorrect: n(p.res.ownerCorrect), scores: a(p.res.scores), explain: p.res.explain ?? '', stealTried: !!p.res.stealTried,
+    q: p.res.q ? { ...p.res.q, code: p.res.q.code ?? '', image: p.res.q.image ?? '', options: a(p.res.q.options) } : null, answerIdx: n(p.res.answerIdx),
+  } : null;
   return {
     ...p, name: p.name ?? '', date: p.date ?? '',
     allowed: a(p.allowed), registered: a(p.registered), schedule: a(p.schedule),
     clockStart: n(p.clockStart), liveStart: n(p.liveStart), lot, q, res,
-    board: p.board ? a(p.board) : null,
+    board: p.board ? a(p.board).map((r) => ({ ...r, name: r.name ?? '', correct: r.correct ?? 0 })) : null,
+    names: p.names ?? {},
     history: a(p.history).map((h) => ({ ...h, team: n(h.team), price: n(h.price) })),
-    final: p.final ? { step: p.final.step ?? 0, rows: a(p.final.rows).map((r) => ({ ...r, members: a(r.members) })) } : null,
+    final: p.final ? { step: p.final.step ?? 0, rows: a(p.final.rows).map((r) => ({ ...r, name: r.name ?? '', correct: r.correct ?? 0, members: a(r.members) })) } : null,
     practice: !!p.practice, regOpen: !!p.regOpen, needCode: !!p.needCode,
   };
 }
 
 export function normPriv(p: Priv | null): Priv | null {
   if (!p) return null;
-  return { ...p, members: a(p.members), buys: a(p.buys), practice: !!p.practice, last: p.last ? { ...p.last, correct: n(p.last.correct) } : null };
+  return {
+    ...p, name: p.name ?? '', mk: p.mk ?? null, members: a(p.members), buys: a(p.buys), practice: !!p.practice,
+    q: p.q ? { ...p.q, code: p.q.code ?? '', image: p.q.image ?? '', options: a(p.q.options) } : null,
+    last: p.last ? { ...p.last, correct: n(p.last.correct) } : null,
+  };
 }

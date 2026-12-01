@@ -1,13 +1,15 @@
-// Team phone: register / sign in, then bid (Round 3) and answer challenges. One phone per team.
+// Team phone: register (team name, members, PIN) → team selfie → access pass, then bid and answer.
+// One phone per team. Questions arrive privately: only a team that may answer sees the question.
 import { useEffect, useMemo, useState } from 'react';
 import type { Priv, Pub, PubLot } from './types';
 import { normPriv, normPub } from './types';
-import { ccConfigured, listen, P, placeBid, register, rejoin, setOnline, signIn, startServerClock, submitAnswer, useConnected } from './fb';
+import { ccConfigured, listen, newMemKey, P, placeBid, registerNext, rejoin, setOnline, signIn, startServerClock, submitAnswer, useConnected } from './fb';
 import * as E from './engine';
 import { CodeBlock, Countdown, DiffChip, useLeft } from './ui';
+import { MemoriesPanel, PassCard, QuestionList, SelfieStep, ShareQR, Steps, useMem } from './Keepsakes';
 import { Btn, cx } from '../components/ui';
 
-interface Me { team: number; pin: string }
+interface Me { team: number; pin: string; mk?: string; seenPass?: boolean; name?: string; members?: string[] }
 const KEY = (code: string) => `cc:play:${code}`;
 const loadMe = (code: string): Me | null => { try { return JSON.parse(localStorage.getItem(KEY(code)) || 'null') as Me | null; } catch { return null; } };
 const saveMe = (code: string, me: Me | null) => { try { if (me) localStorage.setItem(KEY(code), JSON.stringify(me)); else localStorage.removeItem(KEY(code)); } catch { /* private mode */ } };
@@ -15,41 +17,48 @@ const ANS = (code: string, win: string) => `cc:ans:${code}:${win}`;
 
 export function Play({ code }: { code: string }) {
   const [pub, setPub] = useState<Pub | null | undefined>(undefined);
-  const [me, setMe] = useState<Me | null>(() => loadMe(code));
+  const [me, setMeRaw] = useState<Me | null>(() => loadMe(code));
+  const setMe = (m: Me | null) => { saveMe(code, m); setMeRaw(m); };
   const [sess, setSess] = useState<'checking' | 'ok' | 'lost'>('checking');
   const [priv, setPriv] = useState<Priv | null>(null);
+  const [sheet, setSheet] = useState(false);
   const connected = useConnected();
+  const mk = me?.mk ?? priv?.mk ?? null;
+  const mem = useMem(code, mk);
 
   useEffect(() => {
     if (!ccConfigured) return;
-    let off: (() => void) | undefined;
+    let off: (() => void) | undefined, alive = true;
     void (async () => {
       await signIn().catch(() => {});
       void startServerClock();
-      off = await listen<Pub>(P(code, 'pub'), (v) => setPub(normPub(v)), () => setPub(null));
+      const o = await listen<Pub>(P(code, 'pub'), (v) => setPub(normPub(v)), () => setPub(null));
+      if (alive) off = o; else o();
     })();
-    return () => off?.();
+    return () => { alive = false; off?.(); };
   }, [code]);
 
   // Our session: readable only while this phone holds it. Losing read access = another phone took over.
+  const team = me?.team;
   useEffect(() => {
-    if (!me) return;
+    if (!team) return;
     setSess('checking');
-    let offS: (() => void) | undefined, offP: (() => void) | undefined;
+    let offS: (() => void) | undefined, offP: (() => void) | undefined, alive = true;
     void (async () => {
       const uid = await signIn().catch(() => null);
-      offS = await listen<{ uid: string }>(P(code, `sess/${me.team}`), (v) => setSess(v && v.uid === uid ? 'ok' : 'lost'), () => setSess('lost'));
-      offP = await listen<Priv>(P(code, `priv/${me.team}`), (v) => setPriv(normPriv(v)), () => setPriv(null));
+      const s1 = await listen<{ uid: string }>(P(code, `sess/${team}`), (v) => setSess(v && v.uid === uid ? 'ok' : 'lost'), () => setSess('lost'));
+      const s2 = await listen<Priv>(P(code, `priv/${team}`), (v) => setPriv(normPriv(v)), () => setPriv(null));
+      if (alive) { offS = s1; offP = s2; } else { s1(); s2(); }
     })();
-    return () => { offS?.(); offP?.(); };
-  }, [code, me]);
-  useEffect(() => { if (me && sess === 'ok' && connected) void setOnline(code, me.team); }, [code, me, sess, connected]);
+    return () => { alive = false; offS?.(); offP?.(); };
+  }, [code, team]);
+  useEffect(() => { if (team && sess === 'ok' && connected) void setOnline(code, team); }, [code, team, sess, connected]);
 
   if (!ccConfigured) return <Shell><Msg>This site isn't connected to Firebase yet. Ask the host.</Msg></Shell>;
   if (pub === undefined) return <Shell><Msg>Connecting…</Msg></Shell>;
   if (pub === null) return <Shell><Msg>No event with code <b className="text-info">{code}</b>. Check the code on the big screen.</Msg></Shell>;
 
-  if (!me) return <Shell pub={pub}><Join code={code} pub={pub} onIn={(m) => { saveMe(code, m); setMe(m); }} /></Shell>;
+  if (!me) return <Shell pub={pub}><Join code={code} pub={pub} onIn={setMe} /></Shell>;
 
   if (sess === 'lost') {
     return (
@@ -57,20 +66,51 @@ export function Play({ code }: { code: string }) {
         <div className="panel p-5 text-center">
           <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold uppercase">Team {me.team} is on another phone</h2>
           <p className="mt-2 text-muted">Only one phone per team can play. Take over if this is now your team's phone. The other phone will be signed out.</p>
-          <TakeOver code={code} me={me} onDone={() => setSess('checking')} onForget={() => { saveMe(code, null); setMe(null); }} />
+          <TakeOver code={code} me={me} onDone={() => setSess('checking')} onForget={() => setMe(null)} />
+        </div>
+      </Shell>
+    );
+  }
+
+  // Registration step 2 + 3: selfie, then the access pass (only right after registering on this phone).
+  const prof = mem?.prof ?? (priv || me.name ? { team: me.team, name: priv?.name ?? me.name ?? '', members: priv?.members ?? me.members ?? [], college: '', event: pub.name, date: pub.date || new Date().toISOString().slice(0, 10), code } : null);
+  if (mk && mem !== undefined && !mem?.selfie && pub.stage !== 'final' && (priv || me.name)) {
+    return <Shell pub={pub} me={me} priv={priv} connected={connected}><SelfieStep code={code} team={me.team} mk={mk} name={priv?.name ?? me.name ?? ''} members={priv?.members ?? me.members ?? []} onDone={() => setMe({ ...me, mk, seenPass: false })} /></Shell>;
+  }
+  if (mk && mem?.selfie && me.seenPass === false && prof) {
+    return (
+      <Shell pub={pub} me={me} priv={priv} connected={connected}>
+        <div className="flex flex-col items-center gap-4">
+          <Steps at={3} />
+          <h1 className="text-center font-[family-name:var(--font-display)] text-4xl font-bold uppercase leading-none">Access granted ✅</h1>
+          <PassCard prof={prof} selfie={mem.selfie} />
+          <ShareQR code={code} mk={mk} />
+          <Btn variant="primary" size="xl" className="w-full max-w-sm" onClick={() => setMe({ ...me, mk, seenPass: true })}>ENTER THE ARENA ▶</Btn>
         </div>
       </Shell>
     );
   }
 
   return (
-    <Shell pub={pub} me={me} priv={priv} connected={connected}>
+    <Shell pub={pub} me={me} priv={priv} connected={connected} onPass={mk && prof ? () => setSheet(true) : undefined}>
       <Arena code={code} pub={pub} me={me} priv={priv} />
+      {pub.stage === 'final' && mk && mem?.data?.ready && mem.prof && (
+        <div className="mt-4 flex flex-col gap-4"><MemoriesPanel code={code} mk={mk} m={mem} shareable /><QuestionList m={mem} /></div>
+      )}
+      {sheet && mk && prof && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/95 p-4 backdrop-blur" role="dialog" aria-label="Your access pass">
+          <div className="mx-auto flex max-w-sm flex-col items-center gap-3 pb-10">
+            <button className="self-end rounded-lg border border-line-2 px-3 py-1.5 text-sm" onClick={() => setSheet(false)}>Close ✕</button>
+            <PassCard prof={prof} selfie={mem?.selfie} />
+            <ShareQR code={code} mk={mk} />
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }
 
-function Shell({ children, pub, me, priv, connected = true }: { children: React.ReactNode; pub?: Pub; me?: Me; priv?: Priv | null; connected?: boolean }) {
+function Shell({ children, pub, me, priv, connected = true, onPass }: { children: React.ReactNode; pub?: Pub; me?: Me; priv?: Priv | null; connected?: boolean; onPass?: () => void }) {
   return (
     <div className="theme-cc stage-bg min-h-[100dvh] pb-[env(safe-area-inset-bottom)]">
       <header className="sticky top-0 z-40 border-b border-line bg-ink/90 backdrop-blur" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
@@ -79,14 +119,15 @@ function Shell({ children, pub, me, priv, connected = true }: { children: React.
             <>
               <span className="grid h-11 min-w-11 place-items-center rounded-xl border border-info/60 bg-info/10 px-2 font-[family-name:var(--font-display)] text-xl font-bold text-info num">T{me.team}</span>
               <div className="min-w-0 leading-tight">
-                <div className="font-[family-name:var(--font-display)] text-lg font-bold num">{priv ? E.money(priv.purse) : '—'}<span className="ml-2 text-sm text-muted">{priv ? `${priv.points} pts` : ''}</span></div>
-                <div className="truncate text-xs text-muted">{pub ? (pub.stage === 'registration' ? 'Waiting to start' : pub.stage === 'final' ? 'Final results' : pub.practice ? 'Practice · dummy money' : 'Live auction') : ''}</div>
+                <div className="truncate font-[family-name:var(--font-display)] text-lg font-bold uppercase">{priv?.name ?? `Team ${me.team}`}</div>
+                <div className="truncate text-xs text-muted num">{priv ? <><b className="text-gold">{E.money(priv.purse)}</b> · <b className="text-fg">{priv.points} pts</b></> : ''}{pub ? ` · ${pub.stage === 'registration' ? 'waiting to start' : pub.stage === 'final' ? 'final results' : pub.practice ? 'practice' : 'live'}` : ''}</div>
               </div>
+              {onPass && <button onClick={onPass} className="ml-auto rounded-lg border border-gold/50 bg-gold/10 px-2.5 py-1.5 text-xs font-bold text-gold" aria-label="Show our access pass">🎫 Pass</button>}
             </>
           ) : (
             <div className="font-[family-name:var(--font-display)] text-lg font-bold uppercase"><span className="cyan-text">Code</span> <span className="text-gold">&amp;</span> <span className="cyan-text">Chaos</span></div>
           )}
-          <span className={cx('ml-auto flex items-center gap-1.5 text-xs', connected ? 'text-ok' : 'text-live')}><span className={cx('h-2.5 w-2.5 rounded-full', connected ? 'bg-ok' : 'bg-live animate-blink')} />{connected ? 'Live' : 'Offline'}</span>
+          <span className={cx('flex items-center gap-1.5 text-xs', !onPass && 'ml-auto', connected ? 'text-ok' : 'text-live')}><span className={cx('h-2.5 w-2.5 rounded-full', connected ? 'bg-ok' : 'bg-live animate-blink')} />{connected ? 'Live' : 'Offline'}</span>
         </div>
       </header>
       <main className="mx-auto max-w-xl px-4 py-4">{children}</main>
@@ -99,62 +140,76 @@ const Msg = ({ children }: { children: React.ReactNode }) => <div className="pan
 function Join({ code, pub, onIn }: { code: string; pub: Pub; onIn: (m: Me) => void }) {
   const [mode, setMode] = useState<'new' | 'back'>(pub.regOpen ? 'new' : 'back');
   const [team, setTeam] = useState('');
+  const [tname, setTname] = useState('');
   const [names, setNames] = useState(['', '', '', '']);
+  const [college, setCollege] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [reg, setReg] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const no = Number(team);
-  const taken = pub.registered.includes(no);
+  const free = pub.allowed.filter((n) => !pub.registered.includes(n));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (!pub.allowed.includes(no)) return setErr(`Team ${team || '?'} isn't in this event. Teams are ${pub.allowed[0]}–${pub.allowed[pub.allowed.length - 1]}.`);
-    if (!/^\d{4,6}$/.test(pin)) return setErr('PIN must be 4 to 6 digits.');
-    setBusy(true);
-    try {
-      if (mode === 'new') {
-        if (taken) return setErr(`Team ${no} is already registered. Use "We already registered" and your PIN.`);
-        const m = names.map((x) => x.trim());
-        if (m.some((x) => !x)) return setErr('Type all four team members\' names.');
-        if (m.some((x) => x.length > 40)) return setErr('Names can be at most 40 characters.');
-        if (pin !== pin2) return setErr('The two PINs don\'t match.');
-        if (pub.needCode && !reg.trim()) return setErr('Enter the registration code shown by the host.');
-        const r = await register(code, no, m, pin, reg.trim());
-        if (r === 'ok') onIn({ team: no, pin });
-        else setErr(r === 'offline' ? 'No connection. Check your internet and try again.' : !pub.regOpen ? 'Registration is closed. Ask the host.' : pub.needCode ? 'Registration code is wrong, or this team was just registered.' : `Team ${no} was just registered by another phone.`);
-      } else {
+    if (mode === 'new') {
+      const m = names.map((x) => x.trim().replace(/\s+/g, ' '));
+      const tn = tname.trim().replace(/\s+/g, ' ');
+      if (tn.length < 2) return setErr('Give your team a name (at least 2 characters).');
+      if (m.some((x) => !x)) return setErr('Type all four team members\' names.');
+      if (!/^\d{4,6}$/.test(pin)) return setErr('PIN must be 4 to 6 digits.');
+      if (pin !== pin2) return setErr('The two PINs don\'t match.');
+      if (pub.needCode && !reg.trim()) return setErr('Enter the registration code shown by the host.');
+      if (!free.length) return setErr('All team slots are taken. Ask the host to add more teams.');
+      setBusy(true);
+      try {
+        const mk = newMemKey();
+        const { r, team: no } = await registerNext(code, free, { name: tn, members: m, college: college.trim().slice(0, 80), pin, regCode: reg.trim(), mk });
+        if (r === 'ok' && no) onIn({ team: no, pin, mk, seenPass: false, name: tn, members: m });
+        else setErr(r === 'offline' ? 'No connection. Check your internet and try again.' : !pub.regOpen ? 'Registration is closed. Ask the host.' : pub.needCode ? 'Registration code is wrong. Check it and try again.' : 'Could not register right now. Try again.');
+      } finally { setBusy(false); }
+    } else {
+      const no = Number(team);
+      if (!pub.allowed.includes(no)) return setErr(`Team ${team || '?'} isn't in this event.`);
+      if (!/^\d{4,6}$/.test(pin)) return setErr('PIN must be 4 to 6 digits.');
+      setBusy(true);
+      try {
         const r = await rejoin(code, no, pin);
-        if (r === 'ok') onIn({ team: no, pin });
+        if (r === 'ok') onIn({ team: no, pin, seenPass: true });
         else setErr(r === 'offline' ? 'No connection. Try again.' : 'Wrong team number or PIN. Ask the host if you forgot the PIN.');
-      }
-    } finally { setBusy(false); }
+      } finally { setBusy(false); }
+    }
   };
 
   return (
-    <div>
-      <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold uppercase leading-none">{mode === 'new' ? 'Register your team' : 'Sign in'}</h1>
-      <p className="mt-1 text-sm text-muted">{pub.name} · event {code}</p>
-      <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-panel p-1">
-        <button className={cx('rounded-lg py-2 text-sm font-semibold', mode === 'new' ? 'bg-panel-2 text-info' : 'text-muted')} onClick={() => setMode('new')}>New team</button>
-        <button className={cx('rounded-lg py-2 text-sm font-semibold', mode === 'back' ? 'bg-panel-2 text-info' : 'text-muted')} onClick={() => setMode('back')}>We already registered</button>
+    <div className="flex flex-col gap-4">
+      {mode === 'new' && <Steps at={1} />}
+      <div>
+        <p className="label">{pub.name} · event {code}</p>
+        <h1 className="mt-1 font-[family-name:var(--font-display)] text-4xl font-bold uppercase leading-none">{mode === 'new' ? 'Register your team' : 'Sign back in'}</h1>
+        <p className="mt-2 text-sm text-muted">{mode === 'new' ? 'One phone per team. Keep this phone: you bid and answer on it.' : 'Use your team number and the PIN you chose when you registered.'}</p>
       </div>
-      {mode === 'new' && !pub.regOpen && <p className="mt-3 rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">Registration is closed. Ask the host to reopen it.</p>}
-      <form className="mt-4 flex flex-col gap-3" onSubmit={submit}>
-        <label className="block"><span className="label">Team number</span>
-          <input id="p-team" className="field mt-1 !h-16 text-center font-[family-name:var(--font-display)] text-4xl font-bold num" inputMode="numeric" autoComplete="off" value={team} onChange={(e) => setTeam(e.target.value.replace(/\D/g, '').slice(0, 3))} />
-          {mode === 'new' && team && taken && <span className="mt-1 block text-xs text-warn">Team {team} is already registered.</span>}
-        </label>
-        {mode === 'new' && (
-          <div className="grid gap-2">
-            <span className="label">Team members (all four)</span>
-            {names.map((n, i) => <input key={i} id={`p-name-${i}`} className="field" maxLength={40} autoCapitalize="words" placeholder={`Member ${i + 1}`} value={n} onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))} />)}
-          </div>
+      {mode === 'new' && !pub.regOpen && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">Registration is closed. Ask the host to reopen it.</p>}
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        {mode === 'new' ? (
+          <>
+            <label className="block"><span className="label">Team name</span>
+              <input id="p-tname" className="field mt-1 !h-14 text-xl font-semibold" maxLength={32} autoCapitalize="words" autoComplete="off" placeholder="e.g. The Null Pointers" value={tname} onChange={(e) => setTname(e.target.value)} /></label>
+            <fieldset className="grid gap-2">
+              <legend className="label mb-1">Team members (all four)</legend>
+              {names.map((n, i) => <input key={i} id={`p-name-${i}`} className="field" maxLength={40} autoCapitalize="words" autoComplete={i === 0 ? 'name' : 'off'} placeholder={i === 0 ? 'Your name' : `Teammate ${i}`} value={n} onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))} />)}
+              <span className="text-xs text-dim">These names go on your access pass and your memories.</span>
+            </fieldset>
+            <label className="block"><span className="label">College <span className="normal-case tracking-normal text-dim">(optional)</span></span>
+              <input id="p-college" className="field mt-1" maxLength={80} autoCapitalize="words" value={college} onChange={(e) => setCollege(e.target.value)} /></label>
+          </>
+        ) : (
+          <label className="block"><span className="label">Team number</span>
+            <input id="p-team" className="field mt-1 !h-16 text-center font-[family-name:var(--font-display)] text-4xl font-bold num" inputMode="numeric" autoComplete="off" value={team} onChange={(e) => setTeam(e.target.value.replace(/\D/g, '').slice(0, 3))} /></label>
         )}
         <div className={cx('grid gap-2', mode === 'new' && 'grid-cols-2')}>
-          <label className="block"><span className="label">{mode === 'new' ? 'Choose a PIN' : 'Team PIN'}</span>
+          <label className="block"><span className="label">{mode === 'new' ? 'Make up a team PIN' : 'Team PIN'}</span>
             <input id="p-pin" className="field mt-1 text-center font-[family-name:var(--font-display)] text-2xl tracking-[.3em] num" type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
           </label>
           {mode === 'new' && (
@@ -163,13 +218,17 @@ function Join({ code, pub, onIn }: { code: string; pub: Pub; onIn: (m: Me) => vo
             </label>
           )}
         </div>
+        {mode === 'new' && pin2.length >= 4 && pin !== pin2 && <p className="text-sm text-warn">The two PINs don't match.</p>}
         {mode === 'new' && pub.needCode && (
           <label className="block"><span className="label">Registration code (from the host)</span><input id="p-reg" className="field mt-1" autoCapitalize="characters" value={reg} onChange={(e) => setReg(e.target.value)} /></label>
         )}
-        {mode === 'new' && <p className="text-xs text-dim">4–6 digits. Your team needs it to sign in again on another phone, so remember it.</p>}
+        {mode === 'new' && <p className="text-xs text-dim">4–6 digits. You only need it to sign in again on another phone. Your team number is given to you automatically.</p>}
         {err && <p role="alert" className="rounded-lg bg-live/10 px-3 py-2 text-sm text-live">{err}</p>}
-        <Btn variant="primary" size="xl" disabled={busy || (mode === 'new' && !pub.regOpen)}>{busy ? 'Please wait…' : mode === 'new' ? 'REGISTER TEAM' : 'SIGN IN'}</Btn>
+        <Btn variant="primary" size="xl" disabled={busy || (mode === 'new' && !pub.regOpen)}>{busy ? 'Please wait…' : mode === 'new' ? 'NEXT: TEAM SELFIE ▶' : 'SIGN IN'}</Btn>
       </form>
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => { setMode(mode === 'new' ? 'back' : 'new'); setErr(''); }}>
+        {mode === 'new' ? 'Already registered? Sign in with your team number and PIN' : 'New team? Register instead'}
+      </button>
     </div>
   );
 }
@@ -193,7 +252,8 @@ function Arena({ code, pub, me, priv }: { code: string; pub: Pub; me: Me; priv: 
     return (
       <div className="panel p-6 text-center">
         <div className="text-5xl">✅</div>
-        <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-bold uppercase">You're in!</h2>
+        <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-bold uppercase">You're in, {priv?.name ?? `Team ${me.team}`}!</h2>
+        <p className="mt-1 text-sm text-info">You are <b>Team {me.team}</b></p>
         {priv && <p className="mt-2 text-muted">{priv.members.join(' · ')}</p>}
         <p className="mt-4 text-lg">Keep this page open. The game starts soon.</p>
         <p className="mt-1 text-sm text-dim">{pub.registered.length} teams registered</p>
@@ -251,7 +311,7 @@ function LotPhone({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLo
             <p className="mt-1">{l.vault.text}</p>
           </div>
         )}
-        {(l.status === 'answer' || l.status === 'steal') && pub.q && <AnswerPad key={pub.q.win} code={code} pub={pub} me={me} />}
+        {(l.status === 'answer' || l.status === 'steal') && pub.q && <AnswerPad key={pub.q.win} code={code} pub={pub} me={me} priv={priv} />}
         {l.status === 'results' && pub.res && <ResultPhone pub={pub} l={l} me={me} priv={priv} />}
       </div>
     </div>
@@ -314,8 +374,11 @@ function BidPad({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLot;
   );
 }
 
-function AnswerPad({ code, pub, me }: { code: string; pub: Pub; me: Me }) {
-  const q = pub.q!;
+function AnswerPad({ code, pub, me, priv }: { code: string; pub: Pub; me: Me; priv: Priv | null }) {
+  const w = pub.q!;
+  // The question text only ever reaches teams that may answer it (never the projector or other teams).
+  const qt = priv?.q && priv.q.win === w.win ? priv.q : null;
+  const q = { ...w, prompt: qt?.prompt ?? '', code: qt?.code ?? '', image: qt?.image ?? '', options: qt?.options ?? [] };
   const eligible = q.elig === 'all' || (q.elig === 'owner' ? q.owner === me.team : q.owner !== me.team);
   const [locked, setLocked] = useState<string | null>(() => { try { return localStorage.getItem(ANS(code, q.win)); } catch { return null; } });
   const [pick, setPick] = useState<number | null>(null);
@@ -340,19 +403,20 @@ function AnswerPad({ code, pub, me }: { code: string; pub: Pub; me: Me }) {
         <Countdown deadline={q.deadline} total={pub.cfg.answerSec} size={84} />
         <div className="min-w-0">
           {q.n === 2 && <div className="mb-1 inline-block rounded bg-live/20 px-2 py-0.5 text-xs font-bold text-live">OPEN TO EVERYONE · {q.reward} pts</div>}
-          <p className="text-lg font-semibold leading-snug">{q.prompt}</p>
+          {eligible && <p className="label">{q.category} · {q.reward} pts</p>}
+          {eligible ? (qt ? <p className="mt-1 text-lg font-semibold leading-snug">{q.prompt}</p> : <p className="mt-1 text-lg text-muted">Loading the question…</p>) : <p className="text-lg font-semibold leading-snug">🔒 Question hidden</p>}
         </div>
       </div>
-      <CodeBlock code={q.code} className="mt-3 text-sm" />
-      {q.image && <img src={q.image} alt="" className="mt-3 max-h-48 rounded-xl" />}
+      {eligible && <CodeBlock code={q.code} className="mt-3 text-sm" />}
+      {eligible && q.image && <img src={q.image} alt="" className="mt-3 max-h-48 rounded-xl" />}
       {!eligible ? (
-        <p className="mt-4 rounded-xl bg-panel-2 px-3 py-3 text-center text-muted">{q.elig === 'owner' ? `Team ${q.owner} is answering. If they get it wrong, it opens to everyone, so get ready!` : 'You missed it. The other teams are answering now.'}</p>
+        <p className="mt-4 rounded-xl bg-panel-2 px-3 py-3 text-center text-muted">{q.elig === 'owner' ? `${pub.names[String(q.owner)] ?? `Team ${q.owner}`} is answering in secret. If they get it wrong, it opens to everyone, so get ready!` : 'You missed it. The other teams are answering now.'}</p>
       ) : locked ? (
         <div className="mt-4 rounded-xl border border-ok/50 bg-ok/10 p-4 text-center">
           <div className="font-[family-name:var(--font-display)] text-2xl font-bold text-ok">ANSWER LOCKED 🔒</div>
           <p className="mt-1">{locked}</p>
         </div>
-      ) : left === 0 ? (
+      ) : !qt ? null : left === 0 ? (
         <p className="mt-4 text-center font-semibold text-live">Time's up. No answer sent.</p>
       ) : (
         <>
@@ -380,11 +444,20 @@ function ResultPhone({ pub, l, me, priv }: { pub: Pub; l: PubLot; me: Me; priv: 
   const r = pub.res!;
   const mine = r.scores.filter((x) => x.team === me.team).reduce((a, x) => a + x.pts, 0);
   return (
-    <div className="text-center">
+    <div>
+      {r.q && <p className="text-base font-semibold leading-snug">{r.q.prompt}</p>}
+      {r.q && <CodeBlock code={r.q.code} className="mt-2 text-sm" />}
+      {r.q && r.q.options.length > 0 && (
+        <div className="mt-3 grid gap-1.5">
+          {r.q.options.map((o, i) => <div key={i} className={cx('rounded-lg border px-3 py-2 text-sm', i === r.answerIdx ? 'border-ok bg-ok/15 font-bold text-ok' : 'border-line text-muted')}>{String.fromCharCode(65 + i)}. {o}{i === r.answerIdx ? '  ✓' : ''}</div>)}
+        </div>
+      )}
+      <div className="mt-3 text-center">
       <div className="label">Correct answer</div>
       <div className="font-[family-name:var(--font-display)] text-3xl font-bold text-ok">{r.answer}</div>
       {r.explain && <p className="mt-1 text-sm text-muted">{r.explain}</p>}
-      <div className={cx('mt-4 rounded-xl p-4', mine > 0 ? 'bg-ok/15' : 'bg-panel-2')}>
+      </div>
+      <div className={cx('mt-4 rounded-xl p-4 text-center', mine > 0 ? 'bg-ok/15' : 'bg-panel-2')}>
         {mine > 0 ? <div className="font-[family-name:var(--font-display)] text-4xl font-bold text-ok animate-stamp">+{mine} pts</div> : <div className="text-lg text-muted">{l.kind === 'vault' && l.owner !== me.team ? 'Not your vault this time.' : 'No points this time.'}</div>}
         {priv && <p className="mt-1 text-sm text-muted">Total: {priv.points} pts · {E.money(priv.purse)}</p>}
       </div>
@@ -398,7 +471,7 @@ function MyTeam({ pub, priv }: { pub: Pub; priv: Priv | null }) {
   return (
     <div className="panel p-4">
       <div className="flex items-baseline justify-between">
-        <h3 className="font-[family-name:var(--font-display)] text-lg font-bold uppercase">Your team{priv.practice ? ' (practice)' : ''}</h3>
+        <h3 className="truncate font-[family-name:var(--font-display)] text-lg font-bold uppercase">{priv.name}{priv.practice ? ' (practice)' : ''}</h3>
         {rank && <span className="text-sm text-muted">Rank <b className="text-fg">#{rank}</b> of {pub.board!.length}</span>}
       </div>
       <p className="text-sm text-muted">{priv.members.join(' · ')}</p>
@@ -425,8 +498,8 @@ function FinalPhone({ pub, me }: { pub: Pub; me: Me }) {
         <>
           <div className="mt-4 font-[family-name:var(--font-display)] text-6xl font-bold num">{r.rank === 1 ? '🏆' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`}</div>
           <p className="mt-1 text-lg">{r.rank <= 3 ? ['Champions!', 'Runner-up!', 'Third place!'][r.rank - 1] : `You finished #${r.rank} of ${f.rows.length}`}</p>
-          <div className="mt-4 font-[family-name:var(--font-display)] text-4xl font-bold text-gold num">{r.final} pts</div>
-          <p className="text-sm text-muted">{r.points} points + {r.cashPts} from {E.money(r.purse)} left</p>
+          <div className="mt-4 font-[family-name:var(--font-display)] text-4xl font-bold text-gold num">{r.points} pts</div>
+          <p className="text-sm text-muted">{r.correct} correct {r.correct === 1 ? 'answer' : 'answers'}</p>
         </>
       )}
     </div>

@@ -5,7 +5,9 @@
 //   cc/<CODE>/allowed/<no>   team numbers that may register                    host writes
 //   cc/<CODE>/regcode        optional registration code (never readable)       host writes
 //   cc/<CODE>/pins/<no>      team PINs (never readable; rules compare)         team creates once, host can reset
-//   cc/<CODE>/reg/<no>       four member names                                 team writes once
+//   cc/<CODE>/reg/<no>       team name, four member names, college, memories key   team writes once
+//   cc/<CODE>/selfie/<no>    true once the team uploaded its selfie             the team's phone
+//   cc/<CODE>/mem/<KEY>      the team's pass + memories (key = capability link)  team: t + selfie; host: prof + data
 //   cc/<CODE>/sess/<no>      the one phone allowed to act for the team         team (with PIN) or host
 //   cc/<CODE>/online/<no>    presence                                          the team's phone
 //   cc/<CODE>/priv/<no>      the team's own purse, points, purchases           host writes, team reads
@@ -155,7 +157,8 @@ export async function deleteEvent(code: string): Promise<'ok' | 'denied' | 'offl
 // ------------------------------------------------------------------ second controllers (co-hosts)
 // The main device runs timers and scoring. Co-hosts see the full game and send each change as a proposal;
 // the main device accepts it if nothing else changed in between.
-const randKey = (n: number) => Array.from({ length: n }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+function randKey(n: number) { return Array.from(crypto.getRandomValues(new Uint32Array(n)), (x) => KEY_CHARS[x % KEY_CHARS.length]).join(''); }
+const KEY_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 export async function coKey(code: string, rotate = false) {
   const { db } = await fb();
   const { ref, get, update } = await import('firebase/database');
@@ -171,12 +174,12 @@ export async function joinCohost(code: string, key: string) {
   const { ref, set } = await import('firebase/database');
   try { await set(ref(db, P(code, `cohosts/${uid}`)), key); return true; } catch { return false; }
 }
-export async function propose(code: string, base: number, state: string) {
+export async function propose(code: string, base: number, state: string, bank: string | null = null) {
   const uid = await signIn();
   const { db } = await fb();
   const { ref, push, set } = await import('firebase/database');
   const r = push(ref(db, P(code, `prop/${uid}`)));
-  await set(r, { base, state });
+  await set(r, { base, state, ...(bank ? { bank } : {}) });
   return r.key!;
 }
 export async function ackProposal(code: string, uid: string, id: string, ok: boolean) {
@@ -227,20 +230,48 @@ export async function hostClearTeam(code: string, team: number) {
 // ------------------------------------------------------------------ phone
 export type JoinResult = 'ok' | 'taken' | 'wrong' | 'closed' | 'offline';
 
-export async function register(code: string, team: number, members: string[], pin: string, regCode: string): Promise<JoinResult> {
+export const newMemKey = () => randKey(20);
+export interface RegForm { name: string; members: string[]; college: string; pin: string; regCode: string; mk: string }
+
+export async function register(code: string, team: number, f: RegForm): Promise<JoinResult> {
   const uid = await signIn();
   const { db } = await fb();
   const { ref, update, serverTimestamp } = await import('firebase/database');
   try {
     await update(ref(db, P(code)), {
-      [`pins/${team}`]: pin,
-      [`reg/${team}`]: { m: members, at: serverTimestamp(), uid, ...(regCode ? { code: regCode } : {}) },
-      [`sess/${team}`]: { uid, pin, at: serverTimestamp() },
+      [`pins/${team}`]: f.pin,
+      [`reg/${team}`]: { m: f.members, n: f.name, mk: f.mk, at: serverTimestamp(), uid, ...(f.college ? { col: f.college } : {}), ...(f.regCode ? { code: f.regCode } : {}) },
+      [`sess/${team}`]: { uid, pin: f.pin, at: serverTimestamp() },
     });
     return 'ok';
   } catch (e) {
     return isPerm(e) ? 'taken' : 'offline';
   }
+}
+
+/**
+ * Register with the next free team number. Two phones can race for the same number: the database
+ * accepts only the first, so the other simply tries the next free one.
+ */
+export async function registerNext(code: string, free: number[], f: RegForm): Promise<{ r: JoinResult; team: number | null }> {
+  let last: JoinResult = 'closed';
+  for (const team of free.slice(0, 6)) {
+    last = await register(code, team, f);
+    if (last === 'ok') return { r: 'ok', team };
+    if (last === 'offline') break;
+  }
+  return { r: last, team: null };
+}
+
+/** The team selfie: a small JPEG (data URL) stored with the team's memories. */
+export async function uploadSelfie(code: string, team: number, mk: string, dataUrl: string): Promise<'ok' | 'rejected' | 'offline'> {
+  const { db } = await fb();
+  const { ref, update } = await import('firebase/database');
+  try {
+    await update(ref(db, P(code)), { [`mem/${mk}/t`]: team });
+    await update(ref(db, P(code)), { [`mem/${mk}/selfie`]: dataUrl, [`selfie/${team}`]: true });
+    return 'ok';
+  } catch (e) { return isPerm(e) ? 'rejected' : 'offline'; }
 }
 
 /** Sign this phone in for a team (also used to take over from a lost phone). */
@@ -280,6 +311,8 @@ export async function submitAnswer(code: string, win: string, team: number, c: n
     return 'ok';
   } catch (e) { return isPerm(e) ? 'rejected' : 'offline'; }
 }
+
+export const memLink = (code: string, key: string) => `${location.origin}${location.pathname}#mem/${code}/${key}`;
 
 export function joinLink(code: string) {
   return `${location.origin}${location.pathname}#play/${code}`;

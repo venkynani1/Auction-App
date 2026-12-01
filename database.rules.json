@@ -110,7 +110,7 @@
           "$team": {
             ".read": "(auth != null && root.child('cc').child($code).child('owner').val() === auth.uid) || (auth != null && root.child('cc').child($code).child('sess').child($team).child('uid').val() === auth.uid)",
             ".write": "!data.exists() && newData.exists() && auth != null && newData.child('uid').val() === auth.uid && root.child('cc').child($code).child('pub').child('regOpen').val() === true && root.child('cc').child($code).child('allowed').child($team).val() === true && newData.parent().parent().child('pins').child($team).exists() && (!root.child('cc').child($code).child('regcode').exists() || newData.child('code').val() === root.child('cc').child($code).child('regcode').val())",
-            ".validate": "newData.hasChildren(['m', 'at', 'uid']) && newData.child('at').val() === now && newData.child('m').child('0').isString() && newData.child('m').child('1').isString() && newData.child('m').child('2').isString() && newData.child('m').child('3').isString() && newData.child('m').child('0').val().length > 0 && newData.child('m').child('1').val().length > 0 && newData.child('m').child('2').val().length > 0 && newData.child('m').child('3').val().length > 0 && newData.child('m').child('0').val().length <= 40 && newData.child('m').child('1').val().length <= 40 && newData.child('m').child('2').val().length <= 40 && newData.child('m').child('3').val().length <= 40 && !newData.child('m').child('4').exists()"
+            ".validate": "newData.hasChildren(['m', 'at', 'uid']) && newData.child('at').val() === now && newData.child('m').child('0').isString() && newData.child('m').child('1').isString() && newData.child('m').child('2').isString() && newData.child('m').child('3').isString() && newData.child('m').child('0').val().length > 0 && newData.child('m').child('1').val().length > 0 && newData.child('m').child('2').val().length > 0 && newData.child('m').child('3').val().length > 0 && newData.child('m').child('0').val().length <= 40 && newData.child('m').child('1').val().length <= 40 && newData.child('m').child('2').val().length <= 40 && newData.child('m').child('3').val().length <= 40 && !newData.child('m').child('4').exists() && newData.child('n').isString() && newData.child('n').val().length >= 2 && newData.child('n').val().length <= 32 && newData.child('mk').isString() && newData.child('mk').val().matches(/^[A-Za-z0-9]{20}$/) && (!newData.child('col').exists() || (newData.child('col').isString() && newData.child('col').val().length <= 80))"
           }
         },
         "sess": {
@@ -155,6 +155,32 @@
               ".validate": "newData.hasChildren(['c', 'at']) && newData.child('at').val() === now && (newData.child('c').isNumber() || (newData.child('c').isString() && newData.child('c').val().length <= 60))"
             }
           }
+        },
+        "selfie": {
+          ".read": "auth != null && root.child('cc').child($code).child('owner').val() === auth.uid",
+          ".write": "auth != null && root.child('cc').child($code).child('owner').val() === auth.uid",
+          "$team": {
+            ".write": "auth != null && root.child('cc').child($code).child('sess').child($team).child('uid').val() === auth.uid",
+            ".validate": "newData.val() === true"
+          }
+        },
+        "mem": {
+          "$key": {
+            ".read": true,
+            ".write": "auth != null && root.child('cc').child($code).child('owner').val() === auth.uid",
+            "t": {
+              ".write": "auth != null && root.child('cc').child($code).child('reg').child(newData.val() + '').child('mk').val() === $key && root.child('cc').child($code).child('sess').child(newData.val() + '').child('uid').val() === auth.uid",
+              ".validate": "newData.isNumber()"
+            },
+            "selfie": {
+              ".write": "auth != null && newData.parent().child('t').exists() && root.child('cc').child($code).child('reg').child(newData.parent().child('t').val() + '').child('mk').val() === $key && root.child('cc').child($code).child('sess').child(newData.parent().child('t').val() + '').child('uid').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length <= 400000 && newData.val().beginsWith('data:image/')"
+            }
+          }
+        },
+        "bank": {
+          ".read": "(auth != null && root.child('cc').child($code).child('owner').val() === auth.uid) || (auth != null && root.child('cc').child($code).child('cokey').exists() && root.child('cc').child($code).child('cohosts').child(auth.uid).val() === root.child('cc').child($code).child('cokey').val())",
+          ".write": "auth != null && root.child('cc').child($code).child('owner').val() === auth.uid"
         }
       }
     }

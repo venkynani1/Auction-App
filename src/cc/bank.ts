@@ -158,8 +158,102 @@ const ROWS: Row[] = [
   ['e17', 'emoji', 'Emoji puzzle', 'Hard', 'Guess the Film', 'Which film is this? 🦁🐗🦦 + 🎵 "no worries"', ['Madagascar', 'The Jungle Book', 'The Lion King', 'Zootopia'], 2, 'Simba, Pumbaa, Timon and "Hakuna Matata".'],
 ];
 
-export const DEFAULT_BANK: Question[] = ROWS.map(([id, group, category, difficulty, title, prompt, options, answer, explain, code]) => ({
+
+// ------------------------------------------------------------------ new formats: spot the bug, fill the blank, odd one out,
+// true / false, SQL & Git & C outputs, rapid maths. Same 10-second rule.
+const MORE: Row[] = [
+  // spot the bug
+  ['b01', 'coding', 'Spot the bug', 'Medium', 'Off by One', 'This should print 1 to 5. What does it actually print?', ['1 to 5', '0 to 4', '1 to 4', '0 to 5'], 2, 'range(1, 5) stops before 5.', 'for i in range(1, 5):\n    print(i)'],
+  ['b02', 'coding', 'Spot the bug', 'Medium', 'Assign or Compare', 'Which line has the bug?', ['Line 1', 'Line 2', 'Line 3', 'No bug'], 1, '= assigns; the condition needs == (or ===).', 'let x = 3;\nif (x = 5) {\n  console.log("five");\n}'],
+  ['b03', 'coding', 'Spot the bug', 'Hard', 'Missing Break', 'x is 1. What does this print?', ['one', 'one two', 'two', 'Nothing'], 1, 'Without break, case 1 falls through into case 2.', 'switch (x) {\n  case 1: console.log("one");\n  case 2: console.log("two"); break;\n}'],
+  ['b04', 'coding', 'Spot the bug', 'Hard', 'Loop Closure', 'What does this print?', ['0 1 2', '3 3 3', '2 2 2', '0 0 0'], 1, 'var is shared by every callback; by the time they run, i is 3. let would print 0 1 2.', 'for (var i = 0; i < 3; i++)\n  setTimeout(() => console.log(i));'],
+  ['b05', 'coding', 'Spot the bug', 'Medium', 'Endless Loop', 'Why does this loop never end?', ['i starts at 0', 'i is never increased', 'The condition is wrong', 'print needs brackets'], 1, 'Nothing changes i, so i < 3 stays true.', 'i = 0\nwhile i < 3:\n    print(i)'],
+  ['b06', 'coding', 'Spot the bug', 'Hard', 'Integer Division', 'What does this print in Java?', ['2.5', '2.0', '2', 'Error'], 1, '5 / 2 is integer division (2), then stored as 2.0.', 'double d = 5 / 2;\nSystem.out.println(d);'],
+  // fill the blank (one word answers)
+  ['f01', 'coding', 'Fill the blank', 'Medium', 'Missing Keyword', 'Which keyword fills the blank so the function sends back a value?', ['return', 'yield', 'send', 'give'], 0, 'return ends the function and hands back the value.', 'def square(n):\n    ____ n * n'],
+  ['f02', 'cloud', 'Fill the blank', 'Medium', 'Git Ship It', 'Which git command fills the blank to send commits to GitHub?', ['git commit', 'git push', 'git pull', 'git merge'], 1, 'push uploads your commits to the remote.', 'git add .\ngit commit -m "done"\ngit ____ origin main'],
+  ['f03', 'cloud', 'Fill the blank', 'Hard', 'Sort It', 'Which SQL words fill the blank to show the highest salary first?', ['ORDER BY salary ASC', 'ORDER BY salary DESC', 'GROUP BY salary', 'SORT salary DOWN'], 1, 'DESC sorts from largest to smallest.', 'SELECT name, salary FROM staff\n____;'],
+  // outputs: SQL, C, Git, shell
+  ['o01', 'cloud', 'SQL output', 'Medium', 'Count Them', 'The table has 5 rows. What does this return?', ['5', '1', '0', 'NULL'], 0, 'COUNT(*) returns one row holding the value 5; LIMIT 1 keeps that one row.', 'SELECT COUNT(*) FROM staff LIMIT 1;'],
+  ['o02', 'coding', 'C output', 'Hard', 'Post-increment', 'What does this print?', ['5 6', '6 6', '5 5', '6 5'], 0, 'i++ gives the old value (5), then i becomes 6.', 'int i = 5;\nprintf("%d ", i++);\nprintf("%d", i);'],
+  ['o03', 'coding', 'C output', 'Medium', 'Char Math', 'What does this print?', ['A', 'B', '66', '65'], 1, "'A' is 65; plus 1 is 66, printed as a character: B.", "char c = 'A' + 1;\nprintf(\"%c\", c);"],
+  ['o04', 'cloud', 'Git', 'Medium', 'New Branch', 'Which command creates a new branch and switches to it?', ['git branch -d feat', 'git checkout -b feat', 'git merge feat', 'git stash feat'], 1, 'checkout -b (or switch -c) creates and moves to the branch.'],
+  ['o05', 'tech', 'Linux', 'Medium', 'Where Am I', 'Which Linux command prints the folder you are in?', ['ls', 'cd', 'pwd', 'whoami'], 2, 'pwd = print working directory.'],
+  ['o06', 'coding', 'Python output', 'Medium', 'String Times', 'What does this print?', ['abab', 'ab2', 'Error', 'aabb'], 0, 'Multiplying a string repeats it.', 'print("ab" * 2)'],
+  ['o07', 'coding', 'Python output', 'Hard', 'Negative Index', 'What does this print?', ['p', 'n', 'o', 'Error'], 1, '-1 is the last character.', 's = "python"\nprint(s[-1])'],
+  ['o08', 'coding', 'JavaScript output', 'Medium', 'Strict Equal', 'What does this print?', ['true false', 'true true', 'false false', 'false true'], 0, '== converts types ("1" becomes 1); === does not.', 'console.log(1 == "1", 1 === "1")'],
+  ['o09', 'coding', 'Python output', 'Medium', 'Reverse It', 'What does this print?', ['[3, 2, 1]', '[1, 2, 3]', 'None', 'Error'], 0, '[::-1] makes a reversed copy.', 'print([1, 2, 3][::-1])'],
+  // odd one out
+  ['x01', 'tech', 'Odd one out', 'Medium', 'Not a Database', 'Which one is NOT a database?', ['PostgreSQL', 'MongoDB', 'Redis', 'Kafka'], 3, 'Kafka is an event-streaming platform; the rest store data as databases.'],
+  ['x02', 'tech', 'Odd one out', 'Medium', 'Not a Language', 'Which one is NOT a programming language?', ['Rust', 'Go', 'Kotlin', 'Jenkins'], 3, 'Jenkins is a CI/CD server.'],
+  ['x03', 'cloud', 'Odd one out', 'Hard', 'Not AWS', 'Which one is NOT an AWS service?', ['DynamoDB', 'CloudFront', 'BigQuery', 'Route 53'], 2, 'BigQuery is Google Cloud.'],
+  ['x04', 'tech', 'Odd one out', 'Medium', 'Not a Framework', 'Which one is NOT a JavaScript framework or library?', ['React', 'Angular', 'Vue', 'Django'], 3, 'Django is a Python web framework.'],
+  ['x05', 'movies', 'Odd one out', 'Medium', 'Not Nolan', 'Which film was NOT directed by Christopher Nolan?', ['Tenet', 'Dunkirk', 'Avatar', 'Memento'], 2, 'Avatar is James Cameron\'s.'],
+  ['x06', 'sports', 'Odd one out', 'Medium', 'Not a Spinner', 'Which one is NOT a spin bowler?', ['R. Ashwin', 'Kuldeep Yadav', 'Jasprit Bumrah', 'Yuzvendra Chahal'], 2, 'Bumrah is a fast bowler.'],
+  // acronyms & terms
+  ['a01', 'tech', 'Acronym', 'Medium', 'API', 'What does API stand for?', ['Application Programming Interface', 'Automated Program Integration', 'Applied Protocol Index', 'App Process Interaction'], 0, 'The contract programs use to talk to each other.'],
+  ['a02', 'tech', 'Acronym', 'Medium', 'LLM', 'In AI, what does LLM stand for?', ['Linear Logic Machine', 'Large Language Model', 'Layered Learning Matrix', 'Long Learning Memory'], 1, 'GPT, Claude and Gemini are LLMs.'],
+  ['a03', 'tech', 'Acronym', 'Hard', 'JWT', 'What does JWT stand for?', ['Java Web Toolkit', 'JSON Web Token', 'Joined Web Transfer', 'JavaScript Web Template'], 1, 'A signed token often used for login sessions.'],
+  ['a04', 'tech', 'Acronym', 'Medium', 'CSS', 'What does CSS stand for?', ['Computer Style Sheets', 'Cascading Style Sheets', 'Creative Style System', 'Coded Style Syntax'], 1, 'Cascading: later and more specific rules win.'],
+  ['a05', 'tech', 'AI', 'Hard', 'Hallucination', 'When an AI model confidently states something false, it is called…', ['Overfitting', 'A hallucination', 'Underfitting', 'A bias'], 1, 'The model makes up a plausible-sounding answer.'],
+  ['a06', 'tech', 'AI', 'Medium', 'Prompt Engineering', 'Giving an AI model a few worked examples inside the prompt is called…', ['Fine-tuning', 'Few-shot prompting', 'Pre-training', 'Distillation'], 1, 'Zero-shot = no examples; few-shot = a handful.'],
+  // true / false
+  ['v01', 'tech', 'True or false', 'Medium', 'HTML Language?', 'True or false: HTML is a programming language.', ['True', 'False'], 1, 'HTML is a markup language: it structures content but has no logic.'],
+  ['v02', 'coding', 'True or false', 'Medium', 'Java = JavaScript?', 'True or false: Java and JavaScript are the same language.', ['True', 'False'], 1, 'Different languages; the name was a marketing choice in 1995.'],
+  ['v03', 'tech', 'True or false', 'Hard', 'Python Name', 'True or false: Python is named after a snake.', ['True', 'False'], 1, 'It is named after Monty Python\'s Flying Circus.'],
+  ['v04', 'cloud', 'True or false', 'Medium', 'Primary Nulls', 'True or false: a primary key column can contain NULL values.', ['True', 'False'], 1, 'Primary keys must be unique and NOT NULL.'],
+  ['v05', 'tech', 'True or false', 'Medium', 'First Bug', 'True or false: the first computer "bug" was a real moth found in a computer.', ['True', 'False'], 0, 'In 1947 a moth was taped into the Harvard Mark II logbook.'],
+  ['v06', 'sports', 'True or false', 'Medium', 'Test Debut', 'True or false: Sachin Tendulkar made his Test debut as a teenager.', ['True', 'False'], 0, 'He debuted at 16, in 1989 against Pakistan.'],
+  ['v07', 'logic', 'True or false', 'Hard', 'Prime Two', 'True or false: 2 is the only even prime number.', ['True', 'False'], 0, 'Every other even number is divisible by 2.'],
+  // rapid maths & logic
+  ['r01', 'logic', 'Rapid maths', 'Medium', 'Binary Count', 'What is 1010 in binary, as a normal number?', ['8', '10', '12', '5'], 1, '8 + 2 = 10.'],
+  ['r02', 'logic', 'Rapid maths', 'Hard', 'Hex Value', 'What is FF in hexadecimal, as a normal number?', ['255', '256', '15', '160'], 0, '15 × 16 + 15 = 255.'],
+  ['r03', 'logic', 'Rapid maths', 'Medium', 'Percent Flip', 'What is 25% of 80?', ['20', '25', '32', '15'], 0, 'A quarter of 80.'],
+  ['r04', 'logic', 'Sequence', 'Medium', 'Fibonacci', 'What comes next? 1, 1, 2, 3, 5, 8, ?', ['11', '12', '13', '15'], 2, 'Add the last two: 5 + 8 = 13.'],
+  ['r05', 'logic', 'Sequence', 'Hard', 'Letter Jump', 'What comes next? A, C, F, J, O, ?', ['T', 'U', 'S', 'V'], 1, 'The gaps grow: +2, +3, +4, +5, +6 → U.'],
+  ['r06', 'logic', 'Puzzle', 'Hard', 'Handshakes', '10 people each shake hands once with everyone else. How many handshakes?', ['45', '50', '90', '100'], 0, '10 × 9 ÷ 2 = 45.'],
+  ['r07', 'logic', 'Riddle', 'Medium', 'Heavier', 'Which is heavier: a kilo of feathers or a kilo of iron?', ['Iron', 'Feathers', 'Same weight', 'Depends on gravity'], 2, 'Both weigh one kilo.'],
+  // movies & sports variety
+  ['m40', 'movies', 'Dialogues', 'Medium', 'Thalaivar Style', '"En vazhi thani vazhi" is a famous line of which star?', ['Kamal Haasan', 'Rajinikanth', 'Vijay', 'Ajith Kumar'], 1, 'From Padayappa (1999).'],
+  ['m41', 'movies', 'Music', 'Medium', 'Why This Kolaveri', '"Why This Kolaveri Di" was composed by…', ['A. R. Rahman', 'Anirudh Ravichander', 'Harris Jayaraj', 'Yuvan Shankar Raja'], 1, 'Anirudh\'s debut film 3 (2011); sung by Dhanush.'],
+  ['m43', 'movies', 'Marvel', 'Medium', 'Shield Holder', 'Who carries Captain America\'s shield at the end of Avengers: Endgame?', ['Bucky Barnes', 'Sam Wilson', 'Peter Parker', 'Thor'], 1, 'Old Steve passes it to Sam Wilson.'],
+  ['p40', 'sports', 'IPL', 'Medium', 'Most IPL Titles', 'Which two franchises have won the most IPL titles (5 each)?', ['CSK and MI', 'MI and KKR', 'CSK and KKR', 'RCB and MI'], 0, 'Chennai Super Kings and Mumbai Indians.'],
+  ['p41', 'sports', 'Cricket', 'Hard', 'Fastest ODI 100', 'Who scored the fastest ODI century (31 balls)?', ['Chris Gayle', 'AB de Villiers', 'Shahid Afridi', 'Glenn Maxwell'], 1, 'AB de Villiers vs West Indies, 2015.'],
+  ['p42', 'sports', 'Cricket', 'Medium', 'Captain Cool', 'Which Indian captain is nicknamed "Captain Cool"?', ['Virat Kohli', 'Sourav Ganguly', 'MS Dhoni', 'Rohit Sharma'], 2, 'Famous for staying calm under pressure.'],
+  // emoji & visual
+  ['e20', 'emoji', 'Emoji puzzle', 'Medium', 'Guess the Tech', 'Which company is this? 🍎📱', ['Samsung', 'Apple', 'Xiaomi', 'BlackBerry'], 1, 'The apple logo and the iPhone.'],
+  ['e21', 'emoji', 'Emoji puzzle', 'Hard', 'Guess the Term', 'Which tech term is this? ☁️ + 💻', ['Cloud computing', 'Edge AI', 'Mainframe', 'Rainbow table'], 0, 'Computing that runs "in the cloud".'],
+  ['e23', 'emoji', 'Emoji puzzle', 'Hard', 'Guess the Film', 'Which film is this? 🕷️🧑‍🎓🏙️', ['Ant-Man', 'Spider-Man: Homecoming', 'Venom', 'Kick-Ass'], 1, 'A student spider-hero in New York.'],
+];
+
+// One-word answers: teams TYPE the answer (spelling is forgiven: case, spaces and punctuation are ignored).
+type Word = [id: string, group: Question['group'], category: string, difficulty: Question['difficulty'], title: string, prompt: string, accept: string[], explain: string, code?: string];
+const WORDS: Word[] = [
+  ['w01', 'coding', 'Type the output', 'Medium', 'Length Check', 'Type exactly what this prints.', ['5'], 'len counts the characters in "hello".', 'print(len("hello"))'],
+  ['w02', 'coding', 'Type the output', 'Hard', 'Join Me', 'Type exactly what this prints.', ['a-b-c'], 'join puts "-" between the items.', 'print("-".join(["a", "b", "c"]))'],
+  ['w03', 'coding', 'Type the output', 'Medium', 'Upper Case', 'Type exactly what this prints.', ['HELLO', 'hello'], 'upper() capitalises every letter (case doesn\'t matter here).', 'console.log("hello".toUpperCase())'],
+  ['w04', 'coding', 'Type the output', 'Hard', 'Modulo', 'Type the number this prints.', ['2'], '17 ÷ 5 leaves a remainder of 2.', 'print(17 % 5)'],
+  ['w05', 'tech', 'One word', 'Medium', 'Version Control', 'Name the version control system created by Linus Torvalds in 2005.', ['git'], 'Written in about ten days to manage the Linux kernel.'],
+  ['w06', 'tech', 'One word', 'Medium', 'Penguin', 'Name the operating system whose mascot is a penguin called Tux.', ['linux'], 'Tux was drawn by Larry Ewing in 1996.'],
+  ['w07', 'tech', 'One word', 'Hard', 'Ten Days', 'Which programming language was created by Brendan Eich in about 10 days?', ['javascript', 'js'], 'Built at Netscape in 1995.'],
+  ['w08', 'cloud', 'One word', 'Medium', 'SQL Remove', 'Which SQL command (one word) removes a whole table, structure and all?', ['drop', 'droptable'], 'DROP TABLE removes the table itself.'],
+  ['w09', 'cloud', 'One word', 'Medium', 'Container Tool', 'Which tool, with a whale logo, packages apps into containers?', ['docker'], 'Docker, launched in 2013.'],
+  ['w10', 'logic', 'One word', 'Medium', 'Number Next', 'Type the next number: 3, 9, 27, 81, ?', ['243'], 'Each number is three times the one before.'],
+  ['w11', 'logic', 'One word', 'Hard', 'Riddle', 'I have keys but open no locks. I have space but no room. You can enter, but not go inside. What am I?', ['keyboard', 'akeyboard'], 'A keyboard: keys, a space bar and an Enter key.'],
+  ['w12', 'movies', 'One word', 'Medium', 'Wakanda Metal', 'Name the metal that powers Wakanda in Black Panther.', ['vibranium'], 'Captain America\'s shield is made of it too.'],
+  ['w13', 'movies', 'One word', 'Medium', 'Baahubali Question', '"Why did ______ kill Baahubali?" Fill the name.', ['kattappa', 'katappa', 'kattapa'], 'The question all of India asked in 2015.'],
+  ['w14', 'sports', 'One word', 'Medium', 'Thala', 'Which IPL team is MS Dhoni most associated with? Type its 3-letter short name.', ['csk', 'chennaisuperkings'], 'Chennai Super Kings: five IPL titles under Dhoni.'],
+  ['w15', 'emoji', 'One word', 'Medium', 'Emoji Word', 'Type the tech word: 🔥 + 🧱', ['firewall'], 'Fire + wall: it blocks unwanted network traffic.'],
+  ['w16', 'emoji', 'One word', 'Hard', 'Emoji Word', 'Type the tech word: 🐛 + 🔍 (what you do to find and fix 🐛s)', ['debugging', 'debug'], 'Hunting bugs = debugging.'],
+];
+
+const toQ = ([id, group, category, difficulty, title, prompt, options, answer, explain, code]: Row): Question => ({
   id, group, category, difficulty, title, prompt, options, answer,
   explain, code: code ?? '', type: options.length === 2 && options[0] === 'True' ? 'tf' : 'mcq',
   accept: [], image: '', active: true,
-}));
+});
+const wordQ = ([id, group, category, difficulty, title, prompt, accept, explain, code]: Word): Question => ({
+  id, group, category, difficulty, title, prompt, options: [], answer: 0, explain, code: code ?? '', type: 'oneword', accept, image: '', active: true,
+});
+
+export const DEFAULT_BANK: Question[] = [...ROWS.map(toQ), ...MORE.map(toQ), ...WORDS.map(wordQ)];

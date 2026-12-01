@@ -22,6 +22,20 @@ function loadLocal(code: string): HostState | null { try { const v = JSON.parse(
 
 export type Link = 'connecting' | 'live' | 'taken' | 'moved' | 'error' | 'missing';
 
+// The backup is split: the question bank (big, rarely changes) is stored apart from the game state
+// (small, changes on every click), so each click uploads a few KB instead of the whole bank.
+const bankJson = (s: HostState) => JSON.stringify(s.bank);
+const stateJson = (s: HostState) => JSON.stringify({ ...s, bank: [] });
+function joinBackup(state: string, bank: string | null): HostState {
+  const st = JSON.parse(state) as HostState;
+  if (bank && (!st.bank || st.bank.length === 0)) st.bank = JSON.parse(bank) as HostState['bank'];
+  return st;
+}
+async function readBackup(code: string): Promise<HostState | null> {
+  const [raw, bank] = await Promise.all([readOnce<string>(P(code, 'host')), readOnce<string>(P(code, 'bank')).catch(() => null)]);
+  return typeof raw === 'string' ? joinBackup(raw, typeof bank === 'string' ? bank : null) : null;
+}
+
 interface Ctx {
   s: HostState;
   /** Run an engine step. Returns false (and shows the reason) if the game refused it. */
@@ -47,6 +61,7 @@ export function HostProvider({ code, children }: { code: string; children: React
   const roleRef = useRef(role);
   roleRef.current = role;
   const mirrorRef = useRef<HostState | null>(null);
+  const bankRef = useRef<string | null>(null);   // the bank JSON the main device last stored
   const pending = useRef(new Map<string, { f: (s: HostState) => HostState; ok?: string; tries: number }>());
   const [online, setOnline] = useState<Set<number>>(new Set());
   const [answers, setAnswers] = useState<Record<string, RawAnswer>>({});
@@ -68,7 +83,8 @@ export function HostProvider({ code, children }: { code: string; children: React
     if (next === cur) return;
     ref.current = next;           // show it straight away; the main device's copy replaces it when it arrives
     setS(next);
-    propose(code, cur.rev, JSON.stringify(next))
+    const bank = bankJson(next);
+    propose(code, cur.rev, stateJson(next), bank === bankRef.current ? null : bank)
       .then((id) => { pending.current.set(id, { f, ok, tries }); })
       .catch(() => toast('Could not reach Firebase. Check the internet connection.', 'warn'));
   }, [code]);
@@ -106,18 +122,17 @@ export function HostProvider({ code, children }: { code: string; children: React
         if (!mine && key && !coJoin) mine = await takeOver(code, key);
         if (!mine) {
           // Not the main device: join as a second controller if this device was added.
-          const raw = await readOnce<string>(P(code, 'host')).catch(() => null);
+          const st = await readBackup(code).catch(() => null);
           if (!alive) return;
-          if (typeof raw !== 'string') { setLink('taken'); return; }
-          const st = JSON.parse(raw) as HostState;
+          if (!st) { setLink('taken'); return; }
+          bankRef.current = bankJson(st);
           mirrorRef.current = st; ref.current = st; setS(st);
           rememberEvent({ code, name: st.cfg.name, at: Date.now() });
           setRole('co'); setLink('live');
           return;
         }
-        const raw = await readOnce<string | HostState>(P(code, 'host'));
-        // Backup is stored as a JSON string: Firebase would otherwise drop nulls and empty lists.
-        const remote = typeof raw === 'string' ? (JSON.parse(raw) as HostState) : null;
+        // Backup is stored as JSON strings: Firebase would otherwise drop nulls and empty lists.
+        const remote = await readBackup(code);
         const local = loadLocal(code);
         const best = remote && (!local || remote.rev > local.rev) ? remote : local;
         if (!alive) return;
@@ -146,9 +161,9 @@ export function HostProvider({ code, children }: { code: string; children: React
         if (!v) { forgetEvent(code); setLink('missing'); return; }   // the event was deleted
         if (v === uid) { if (roleRef.current === 'co') setRole('main'); return; }
         if (roleRef.current === 'co') return;
-        const tryCo = (left: number) => readOnce<string>(P(code, 'host')).then((raw) => {
+        const tryCo = (left: number) => readBackup(code).then((st) => {
           if (!alive) return;
-          if (typeof raw === 'string') { const st = JSON.parse(raw) as HostState; mirrorRef.current = st; ref.current = st; setS(st); setRole('co'); toast('Another device is now the main one. You can keep controlling from here.', 'info'); }
+          if (st) { bankRef.current = bankJson(st); mirrorRef.current = st; ref.current = st; setS(st); setRole('co'); toast('Another device is now the main one. You can keep controlling from here.', 'info'); }
           else setLink('moved');
         }).catch(() => { if (left > 0) setTimeout(() => tryCo(left - 1), 1500); else if (alive) setLink('moved'); });
         tryCo(3);
@@ -162,9 +177,18 @@ export function HostProvider({ code, children }: { code: string; children: React
   useEffect(() => {
     if (link !== 'live' || role !== 'co') return;
     let offM = () => {}, offA = () => {}, alive = true;
+    let bankRaw: string | null = bankRef.current;
+    let offB = () => {};
+    listen<string>(P(code, 'bank'), (b) => {
+      if (typeof b !== 'string' || b === bankRaw) return;
+      bankRaw = b; bankRef.current = b;
+      const bank = JSON.parse(b) as HostState['bank'];
+      if (mirrorRef.current) mirrorRef.current = { ...mirrorRef.current, bank };
+      if (ref.current) { ref.current = { ...ref.current, bank }; setS(ref.current); }
+    }).then((u) => (alive ? (offB = u) : u()));
     listen<string>(P(code, 'host'), (raw) => {
       if (typeof raw !== 'string') return;
-      const st = JSON.parse(raw) as HostState;
+      const st = joinBackup(raw, bankRaw);
       mirrorRef.current = st;
       const mine = ref.current?.rev ?? 0;
       if (st.rev >= mine || (!pending.current.size && mine - st.rev > 3)) { ref.current = st; setS(st); }
@@ -184,7 +208,7 @@ export function HostProvider({ code, children }: { code: string; children: React
         }, 300 + 300 * p.tries);
       }
     }).then((u) => (alive ? (offA = u) : u())));
-    return () => { alive = false; offM(); offA(); };
+    return () => { alive = false; offM(); offA(); offB(); };
   }, [link, role, code, send]);
 
   // ---- main device: accept changes from second controllers if nothing changed in between
@@ -192,7 +216,7 @@ export function HostProvider({ code, children }: { code: string; children: React
     if (link !== 'live' || role !== 'main') return;
     let off = () => {}, alive = true;
     const seen = new Set<string>();
-    listen<Record<string, Record<string, { base: number; state: string }>>>(P(code, 'prop'), (all) => {
+    listen<Record<string, Record<string, { base: number; state: string; bank?: string }>>>(P(code, 'prop'), (all) => {
       for (const [uid, props] of Object.entries(all ?? {})) {
         for (const [id, pr] of Object.entries(props ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
           if (seen.has(id)) continue;
@@ -200,7 +224,11 @@ export function HostProvider({ code, children }: { code: string; children: React
           const cur = ref.current!;
           let ok = false;
           if (pr.base === cur.rev) {
-            try { const next = JSON.parse(pr.state) as HostState; if (next.code === cur.code && next.v === 1 && next.rev > cur.rev) { commit(next); ok = true; } } catch { /* bad proposal */ }
+            try {
+              const next = JSON.parse(pr.state) as HostState;
+              next.bank = pr.bank ? (JSON.parse(pr.bank) as HostState['bank']) : cur.bank;
+              if (next.code === cur.code && next.v === 1 && next.rev > cur.rev) { commit(next); ok = true; }
+            } catch { /* bad proposal */ }
           }
           void ackProposal(code, uid, id, ok).catch(() => {});
         }
@@ -230,32 +258,56 @@ export function HostProvider({ code, children }: { code: string; children: React
       const cur = ref.current!;
       const parts: Record<string, unknown> = { pub: E.buildPub(cur, answeredCount), regcode: cur.cfg.regCode.trim() || null };
       parts.allowed = Object.fromEntries(cur.cfg.teamNos.filter((no) => cur.teams[no]?.eligible).map((no) => [no, true]));
-      for (const t of Object.values(cur.teams)) if (t.members) parts[`priv/${t.no}`] = E.buildPriv(cur, t.no);
+      for (const t of Object.values(cur.teams)) {
+        if (!t.members) continue;
+        parts[`priv/${t.no}`] = E.buildPriv(cur, t.no);
+        if (t.mk) {
+          parts[`mem/${t.mk}/prof`] = E.memProfile(cur, t.no);
+          parts[`mem/${t.mk}/data`] = cur.stage === 'final' ? E.memData(cur, t.no) : null;
+        }
+      }
       hostWrite(code, parts).catch((e) => { console.error(e); toast('Could not reach Firebase. Check the internet connection.', 'warn'); });
-    }, 60);
+    }, 30);
+    // The backup waits until the burst of clicks is over, so it never delays what phones and the projector see.
     if (backupTimer.current) clearTimeout(backupTimer.current);
     backupTimer.current = setTimeout(() => {
-      hostWrite(code, { host: ref.current ? JSON.stringify(ref.current) : null }).catch(() => { /* retried on next change */ });
-    }, 120);
+      const cur = ref.current;
+      if (!cur) return;
+      const bank = bankJson(cur);
+      bankRef.current = bank;
+      hostWrite(code, { host: stateJson(cur), bank }).catch(() => { /* retried on next change */ });
+    }, 900);
   }, [s, link, role, code, answeredCount]);
 
   // ---- registrations
   useEffect(() => {
     if (link !== 'live' || role !== 'main') return;
     let off = () => {};
-    listen<Record<string, { m: string[]; at: number }>>(P(code, 'reg'), (regs) => {
+    listen<Record<string, E.RegInfo>>(P(code, 'reg'), (regs) => {
       let cur = ref.current!;
       for (const [no, r] of Object.entries(regs ?? {})) {
         const t = cur.teams[no];
         if (t && !t.members && r?.m) {
-          cur = E.applyRegistration(cur, Number(no), r.m, r.at);
-          if (cur.teams[no]?.members) { toast(`Team ${no} registered.`, 'ok'); sfx('bid'); }
+          cur = E.applyRegistration(cur, Number(no), r);
+          if (cur.teams[no]?.members) { toast(`${E.teamName(cur, Number(no))} registered as Team ${no}.`, 'ok'); sfx('bid'); }
         }
       }
       if (cur !== ref.current) commit(cur);
     }).then((u) => (off = u));
     return () => off();
   }, [link, role, code, commit, sfx]);
+
+  // ---- team selfies (the photo itself stays with the team's memories; the host only needs to know it's there)
+  useEffect(() => {
+    if (link !== 'live' || role !== 'main') return;
+    let off = () => {};
+    listen<Record<string, boolean>>(P(code, 'selfie'), (v) => {
+      let cur = ref.current!;
+      for (const no of Object.keys(v ?? {})) cur = E.setSelfie(cur, Number(no), true);
+      if (cur !== ref.current) commit(cur);
+    }).then((u) => (off = u));
+    return () => off();
+  }, [link, role, code, commit]);
 
   // ---- presence
   useEffect(() => {
@@ -309,8 +361,13 @@ export function HostProvider({ code, children }: { code: string; children: React
       if ((l.status === 'answer' || l.status === 'steal') && cur.cur.win) {
         const left = Math.ceil((cur.cur.win.deadline - now) / 1000);
         if (left <= 3 && left > 0 && left !== lastTick.current) { lastTick.current = left; sfx('tick'); }
-        // Wait a moment after the deadline for answers that were already accepted by the server to arrive.
-        if (now >= cur.cur.win.deadline + 1200) {
+        // Everyone who may answer has answered: no need to wait for the clock.
+        const w = cur.cur.win;
+        const regs = E.registeredTeams(cur).map((t) => t.no);
+        const may = regs.filter((no) => w.elig === 'all' || (w.elig === 'owner' ? no === w.owner : no !== w.owner));
+        const allIn = may.length > 0 && may.every((no) => answersRef.current[no] !== undefined);
+        // Otherwise wait a moment after the deadline for answers the server already accepted to arrive.
+        if (allIn || now >= w.deadline + 700) {
           const next = E.closeWindow(cur, cur.cur.win.id, answersRef.current, now);
           if (next !== cur) { commit(next); sfx(E.curLot(next)!.status === 'steal' ? 'event' : 'win'); }
         }
@@ -360,7 +417,7 @@ export async function createEvent(name: string, date: string, teams: number) {
       teamNos: Array.from({ length: teams }, (_, k) => k + 1),
     });
     saveLocal(s);
-    await hostWrite(code, { host: JSON.stringify(s), pub: E.buildPub(s), allowed: Object.fromEntries(s.cfg.teamNos.map((n) => [n, true])) }, true);
+    await hostWrite(code, { host: stateJson(s), bank: bankJson(s), pub: E.buildPub(s), allowed: Object.fromEntries(s.cfg.teamNos.map((n) => [n, true])) }, true);
     rememberEvent({ code, name: s.cfg.name, at: Date.now() });
     return code;
   }

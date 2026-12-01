@@ -2,7 +2,7 @@
 // Firebase rules make sure phones can only write bids/answers that the engine will accept.
 import type {
   Config, Current, Entry, HostState, Lot, LotResult, Participation, Priv, Pub, PubLot, PubQuestion, PubRow,
-  Question, RawAnswer, RawBid, Score, TeamRec, VaultContent, Window,
+  QText, Question, RawAnswer, RawBid, Score, TeamRec, VaultContent, Window,
 } from './types';
 
 export class GameError extends Error {}
@@ -28,7 +28,7 @@ export const DEFAULT_CONFIG: Config = {
   date: '',
   teamNos: Array.from({ length: 20 }, (_, i) => i + 1),
   purse: 2000, inc: 5, incCr: 25, auctionSec: 25, answerSec: 10,
-  share: 0.2, stealShare: 0.5, conv: 50,
+  share: 0.2, stealShare: 0.5, conv: 0,
   board: 'always', sound: true, auto: false,
   practicePurse: 2000,
   schedule: [60],             // event length in minutes (shown as a timer; the host decides when to finish)
@@ -131,23 +131,35 @@ export const findLot = (s: HostState, lotId: string | null | undefined) => s.lot
 export const curLot = (s: HostState) => (s.cur ? findLot(s, s.cur.lotId) : undefined);
 export const question = (s: HostState, qid: string | null) => s.bank.find((q) => q.id === qid);
 
+export const teamName = (s: HostState, no: number) => s.teams[no]?.name?.trim() || `Team ${no}`;
+
+/** Correct answers a team gave (live or practice). */
+export function correctOf(s: HostState, team: number, practice = s.stage === 'practice') {
+  return s.lots.filter((l) => l.practice === practice && l.result?.scores.some((x) => x.team === team)).length;
+}
+/** When the team reached its current points (ties go to whoever got there first). */
+function reachedAt(s: HostState, team: number, practice: boolean) {
+  let at = 0;
+  for (const e of s.ledger) if (e.team === team && e.practice === practice && e.points !== 0) at = e.at;
+  return at;
+}
+
+/**
+ * The leaderboard is points only: money left in the purse is worth nothing.
+ * Ties: more correct answers first, then the team that reached the score first.
+ */
 export function standings(s: HostState, practice = s.stage === 'practice'): PubRow[] {
-  const rows = registeredTeams(s).map((t) => ({ team: t.no, points: pointsOf(s, t.no, practice), purse: purseOf(s, t.no, practice), rank: 0 }));
-  rows.sort((a, b) => b.points - a.points || b.purse - a.purse || a.team - b.team);
-  rows.forEach((r, i) => { r.rank = i > 0 && r.points === rows[i - 1]!.points && r.purse === rows[i - 1]!.purse ? rows[i - 1]!.rank : i + 1; });
-  return rows;
+  const rows = registeredTeams(s).map((t) => ({
+    team: t.no, name: teamName(s, t.no), points: pointsOf(s, t.no, practice), purse: purseOf(s, t.no, practice),
+    correct: correctOf(s, t.no, practice), at: reachedAt(s, t.no, practice), rank: 0,
+  }));
+  rows.sort((a, b) => b.points - a.points || b.correct - a.correct || (a.at || Infinity) - (b.at || Infinity) || a.team - b.team);
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  return rows.map(({ at: _at, ...r }) => r);
 }
 
 export function finalRows(s: HostState) {
-  const rows = registeredTeams(s).map((t) => {
-    const purse = purseOf(s, t.no, false);
-    const points = pointsOf(s, t.no, false);
-    const cashPts = Math.floor(Math.max(0, purse) / 100) * s.cfg.conv;
-    return { team: t.no, points, purse, cashPts, final: points + cashPts, rank: 0, members: t.members ?? [] };
-  });
-  rows.sort((a, b) => b.final - a.final || b.points - a.points || b.purse - a.purse || a.team - b.team);
-  rows.forEach((r, i) => { r.rank = i > 0 && r.final === rows[i - 1]!.final && r.points === rows[i - 1]!.points && r.purse === rows[i - 1]!.purse ? rows[i - 1]!.rank : i + 1; });
-  return rows;
+  return standings(s, false).map((r) => ({ ...r, final: r.points, members: s.teams[r.team]?.members ?? [] }));
 }
 
 /** Which round the host is in right now (for the schedule). */
@@ -183,7 +195,7 @@ function mut(s: HostState, f: (d: HostState) => void, audit?: [string, string]):
   const d: HostState = structuredClone(s);
   f(d);
   if (audit) d.audit.unshift({ at: Date.now(), action: audit[0], detail: audit[1] });
-  if (d.audit.length > 500) d.audit.length = 500;
+  if (d.audit.length > 300) d.audit.length = 300;
   d.rev = s.rev + 1;
   d.savedAt = Date.now();
   return d;
@@ -216,20 +228,34 @@ export function configure(s: HostState, patch: Partial<Config>) {
 }
 
 /** A registration that a phone wrote. First valid registration per team wins; the host can edit later. */
-export function applyRegistration(s: HostState, no: number, members: string[], at: number) {
+export interface RegInfo { m: string[]; at: number; n?: string; col?: string; mk?: string }
+export function applyRegistration(s: HostState, no: number, r: RegInfo) {
   const t = s.teams[no];
   if (!t || t.members) return s;
-  const clean = members.map((m) => String(m ?? '').trim().slice(0, 40));
+  const clean = (r.m ?? []).map((m) => String(m ?? '').trim().slice(0, 40));
   if (clean.length !== 4 || clean.some((m) => !m)) return s;
-  return mut(s, (d) => { d.teams[no] = { ...d.teams[no]!, members: clean, regAt: at }; });
+  return mut(s, (d) => {
+    d.teams[no] = {
+      ...d.teams[no]!, members: clean, regAt: r.at,
+      name: String(r.n ?? '').trim().slice(0, 32) || `Team ${no}`,
+      college: String(r.col ?? '').trim().slice(0, 80),
+      mk: typeof r.mk === 'string' && /^[A-Za-z0-9]{12,40}$/.test(r.mk) ? r.mk : undefined,
+    };
+  }, ['Team registered', `Team ${no}: ${String(r.n ?? '').trim()}`]);
+}
+export function setSelfie(s: HostState, no: number, has: boolean) {
+  const t = s.teams[no];
+  if (!t || !!t.selfie === has) return s;
+  return mut(s, (d) => { d.teams[no]!.selfie = has; });
 }
 
-export function editTeam(s: HostState, no: number, members: string[] | null) {
+export function editTeam(s: HostState, no: number, members: string[] | null, name?: string) {
   return mut(s, (d) => {
     const t = d.teams[no] ?? fail(`Team ${no} is not in this event.`);
     if (members && (members.length !== 4 || members.some((m) => !m.trim()))) fail('Enter all four names.');
     t.members = members ? members.map((m) => m.trim()) : null;
-    if (!members) t.regAt = null;
+    if (name !== undefined) t.name = name.trim().slice(0, 32) || `Team ${no}`;
+    if (!members) { t.regAt = null; t.name = undefined; t.college = undefined; t.mk = undefined; t.selfie = false; }
   }, [members ? 'Registration edited' : 'Registration cleared', `Team ${no}`]);
 }
 
@@ -500,6 +526,8 @@ export function closeWindow(s: HostState, winId: string, answers: Record<string,
       .filter((a) => w.elig === 'all' || (w.elig === 'owner' ? a.team === w.owner : a.team !== w.owner))
       .sort((a, b) => a.at - b.at || a.team - b.team);
     const right = valid.filter((a) => answerIsRight(q, a.c));
+    const picks: Record<string, string> = { ...(l.result?.picks ?? {}) };
+    for (const a of valid) picks[a.team] = q.type === 'oneword' ? String(a.c ?? '').slice(0, 60) : `${String.fromCharCode(65 + Number(a.c))}. ${q.options[Number(a.c)] ?? ''}`;
     const scores: Score[] = [];
     const prev = l.result;
     const isFree = l.kind === 'crowd' || l.kind === 'jackpot' || l.owner === null;
@@ -519,7 +547,7 @@ export function closeWindow(s: HostState, winId: string, answers: Record<string,
       }
       if (l.participation === 'steal' && !ownerCorrect) {
         // The winning team missed: open the question to everyone else. Nobody learns the answer yet.
-        l.result = { answer: '', explain: '', ownerCorrect: false, scores: [], submitted: valid.length, correct: 0, stealTried: true };
+        l.result = { answer: '', explain: '', ownerCorrect: false, scores: [], submitted: valid.length, correct: 0, stealTried: true, picks };
         openWindow(d, l, now, 2, 'others', Math.floor(l.reward * d.cfg.stealShare));
         d.audit.unshift({ at: Date.now(), action: 'Opened to everyone', detail: lotLabel(l) });
         return;
@@ -531,7 +559,7 @@ export function closeWindow(s: HostState, winId: string, answers: Record<string,
     for (const sc of scores) ledger(d, sc.team, 0, sc.pts, `${sc.role === 'steal' ? 'Steal' : 'Correct answer'}: ${lotLabel(l)}`, l.id, l.practice);
     l.result = {
       answer: answerText(q), explain: q.explain, ownerCorrect, scores,
-      submitted: valid.length + (prev?.submitted ?? 0), correct: right.length, stealTried: w.n === 2,
+      submitted: valid.length + (prev?.submitted ?? 0), correct: right.length, stealTried: w.n === 2, picks,
     };
     l.status = 'results';
     c.shownAt = now;
@@ -786,11 +814,14 @@ export function buildPub(s: HostState, answeredCount = 0): Pub {
     q = {
       lotId: l.id, win: c.win.id, n: c.win.n, elig: c.win.elig, owner: c.win.owner, reward: c.win.reward,
       deadline: c.win.deadline, opened: c.win.opened,
-      title: qq.title, category: qq.category, prompt: qq.prompt, code: qq.code, image: qq.image,
-      type: qq.type, options: qq.type === 'oneword' ? [] : qq.options, submitted: answeredCount,
+      title: qq.title, category: qq.category, type: qq.type, submitted: answeredCount,
     };
   }
-  const res = l && l.result && l.status === 'results' ? { ...l.result, lotId: l.id } : null;
+  // Once the window has closed, the question and its answer go public (projector + every phone).
+  const rq = l && l.status === 'results' ? question(s, l.questionId) : undefined;
+  const res = l && l.result && l.status === 'results'
+    ? (({ picks: _p, ...r }) => ({ ...r, lotId: l.id, q: rq ? qText(rq) : null, answerIdx: rq && rq.type !== 'oneword' ? rq.answer : null }))(l.result)
+    : null;
   const history = s.lots
     .filter((x) => !x.practice && ['done', 'skipped', 'results', 'vault', 'sold'].includes(x.status) && x.kind !== 'crowd')
     .sort((a, b) => (b.soldAt ?? 0) - (a.soldAt ?? 0))
@@ -803,6 +834,7 @@ export function buildPub(s: HostState, answeredCount = 0): Pub {
     registered: registeredTeams(s).map((t) => t.no),
     clockStart: s.clockStart, liveStart: s.liveStart, schedule: s.cfg.schedule,
     round, roundName: '',
+    names: Object.fromEntries(registeredTeams(s).map((t) => [t.no, teamName(s, t.no)])),
     cfg: { purse: s.cfg.purse, inc: s.cfg.inc, incCr: s.cfg.incCr ?? 25, answerSec: Math.min(MAX_ANSWER_SEC, s.cfg.answerSec), auctionSec: s.cfg.auctionSec, share: s.cfg.share, stealShare: s.cfg.stealShare, conv: s.cfg.conv, sound: s.cfg.sound },
     lot, q, res,
     board: boardVisible(s) && s.stage !== 'registration' ? standings(s) : null,
@@ -828,13 +860,66 @@ export function buildPriv(s: HostState, no: number): Priv | null {
     pts: l.result.scores.filter((x) => x.team === no).reduce((a, x) => a + x.pts, 0),
     correct: l.result.scores.some((x) => x.team === no),
   } : null;
-  return { no, members: t.members, purse: purseOf(s, no, practice), points: pointsOf(s, no, practice), practice, buys, last };
+  // The question goes ONLY to teams that may answer it right now (never to the projector).
+  let q: Priv['q'] = null;
+  const w = s.cur?.win;
+  if (l && w && ['answer', 'steal'].includes(l.status)) {
+    const may = w.elig === 'all' || (w.elig === 'owner' ? w.owner === no : w.owner !== no);
+    const qq = question(s, l.questionId);
+    if (may && qq) q = { ...qText(qq), win: w.id };
+  }
+  return { no, name: teamName(s, no), members: t.members, mk: t.mk ?? null, q, purse: purseOf(s, no, practice), points: pointsOf(s, no, practice), practice, buys, last };
+}
+
+export const qText = (q: Question): QText => ({ prompt: q.prompt, code: q.code, image: q.image, type: q.type, options: q.type === 'oneword' ? [] : q.options });
+
+// ------------------------------------------------------------------ memories (pass + keepsakes, written per team at the end)
+export interface MemQuestion {
+  label: string; title: string; category: string; difficulty: string;
+  how: 'bought' | 'steal' | 'crowd';
+  price: number | null; reward: number;
+  prompt: string; code: string; options: string[]; answer: string; explain: string;
+  picked: string | null; correct: boolean; pts: number;
+}
+export interface MemProfile { team: number; name: string; members: string[]; college: string; event: string; date: string; code: string; purse?: number }
+export interface MemData {
+  ready: boolean; rank: number | null; teamCount: number; points: number; correct: number; spent: number;
+  questions: MemQuestion[];
+}
+export function memProfile(s: HostState, no: number): MemProfile | null {
+  const t = s.teams[no];
+  if (!t?.members) return null;
+  return { team: no, name: teamName(s, no), members: t.members, college: t.college ?? '', event: s.cfg.name, purse: s.cfg.purse, date: s.cfg.date || new Date(s.liveStart ?? Date.now()).toISOString().slice(0, 10), code: s.code };
+}
+export function memData(s: HostState, no: number): MemData {
+  const rows = s.stage === 'final' ? finalRows(s) : null;
+  const me = rows?.find((r) => r.team === no);
+  const questions: MemQuestion[] = [];
+  for (const l of s.lots) {
+    if (l.practice || !l.result || !l.questionId) continue;
+    const picked = l.result.picks?.[no] ?? null;
+    const pts = l.result.scores.filter((x) => x.team === no).reduce((a, x) => a + x.pts, 0);
+    if (l.owner !== no && picked === null && pts === 0) continue;
+    const q = question(s, l.questionId);
+    if (!q) continue;
+    questions.push({
+      label: lotLabel(l), title: l.title, category: l.category, difficulty: l.difficulty,
+      how: l.owner === no ? 'bought' : l.owner === null ? 'crowd' : 'steal',
+      price: l.owner === no ? l.price : null, reward: l.reward,
+      prompt: q.prompt, code: q.code, options: q.type === 'oneword' ? [] : q.options, answer: answerText(q), explain: q.explain,
+      picked, correct: pts > 0, pts,
+    });
+  }
+  return {
+    ready: s.stage === 'final', rank: me?.rank ?? null, teamCount: rows?.length ?? registeredTeams(s).length,
+    points: pointsOf(s, no, false), correct: correctOf(s, no, false), spent: s.cfg.purse - purseOf(s, no, false), questions,
+  };
 }
 
 export const exportResultsCSV = (s: HostState) => {
   const esc = (v: unknown) => { const x = String(v ?? ''); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
-  const rows: unknown[][] = [['Rank', 'Team', 'Members', 'Points', 'Purse left (lakh)', 'Cash points', 'Final points']];
-  for (const r of finalRows(s)) rows.push([r.rank, r.team, r.members.join(' / '), r.points, r.purse, r.cashPts, r.final]);
+  const rows: unknown[][] = [['Rank', 'Team', 'Team name', 'Members', 'College', 'Points', 'Correct answers', 'Purse left (lakh, not scored)']];
+  for (const r of finalRows(s)) rows.push([r.rank, r.team, r.name, r.members.join(' / '), s.teams[r.team]?.college ?? '', r.points, r.correct, r.purse]);
   rows.push([], ['Lot', 'Question', 'Difficulty', 'Status', 'Team', 'Price (lakh)', 'Points awarded']);
   for (const l of s.lots.filter((x) => !x.practice)) rows.push([lotLabel(l), l.title, l.difficulty, l.status, l.owner ?? '', l.price ?? '', (l.result?.scores ?? []).map((x) => `T${x.team}:+${x.pts}`).join(' ')]);
   rows.push([], ['Time', 'Team', 'Purse change (lakh)', 'Points change', 'Reason']);

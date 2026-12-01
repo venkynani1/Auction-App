@@ -123,12 +123,15 @@ function Lobby({ pub, code }: { pub: Pub; code: string }) {
           <span className="text-[clamp(18px,2vw,36px)] text-dim">/ {pub.allowed.length} teams ready</span>
         </div>
         <div className="mt-[2vh] flex flex-wrap gap-[.6vw]">
-          {pub.allowed.map((no) => (
-            <span key={no} className={cx('grid h-[clamp(34px,4vw,64px)] w-[clamp(44px,5vw,80px)] place-items-center rounded-xl border font-[family-name:var(--font-display)] text-[clamp(14px,1.6vw,28px)] font-bold num transition', reg.has(no) ? 'border-info bg-info/15 text-info shadow-[0_0_18px_rgba(34,227,255,.35)] animate-zoom-in' : 'border-line text-dim')}>{no}</span>
+          {pub.registered.map((no) => (
+            <span key={no} className="flex items-center gap-2 rounded-xl border border-info/60 bg-info/10 px-[.8vw] py-[.6vh] text-[clamp(13px,1.3vw,24px)] font-semibold shadow-[0_0_18px_rgba(34,227,255,.25)] animate-zoom-in">
+              <span className="font-[family-name:var(--font-display)] text-info num">T{no}</span><span className="max-w-[14em] truncate">{pub.names[String(no)] ?? ''}</span>
+            </span>
           ))}
+          {pub.registered.length === 0 && <span className="text-[clamp(16px,1.6vw,28px)] text-dim">Waiting for the first team…</span>}
         </div>
         <ol className="mt-[3vh] grid gap-1 text-[clamp(13px,1.2vw,22px)] text-muted sm:grid-cols-2">
-          <li>1 · Scan the QR code</li><li>2 · Enter your team number</li><li>3 · Type all four names</li><li>4 · Pick a PIN only your team knows</li>
+          <li>1 · Scan the QR code (one phone per team)</li><li>2 · Team name + all four names</li><li>3 · Take a team selfie</li><li>4 · Get your access pass 🎫</li>
         </ol>
         {!pub.regOpen && <p className="mt-3 font-bold text-warn">Registration is closed.</p>}
       </div>
@@ -191,7 +194,7 @@ function Phase({ pub, l }: { pub: Pub; l: PubLot }) {
           ) : (
             <div>
               <p className="text-[clamp(22px,2.8vw,52px)] font-bold uppercase text-info">✋ Bid out loud</p>
-              {l.verbal?.amount ? <div className="mt-1 flex items-center gap-[1.2vw]">{l.verbal.team ? <TeamBadge no={l.verbal.team} size="xl" /> : null}<span key={l.verbal.amount} className="font-[family-name:var(--font-display)] text-[clamp(48px,7vw,140px)] font-bold gold-text animate-bid-pop num">{E.money(l.verbal.amount)}</span></div> : <p className="text-[clamp(16px,1.6vw,28px)] text-muted">Raise your paddle and shout your bid. Steps of {E.money(pub.cfg.inc)}.</p>}
+              {l.verbal?.amount ? <div className="mt-1 flex items-center gap-[1.2vw]">{l.verbal.team ? <TeamBadge no={l.verbal.team} size="xl" /> : null}<span key={l.verbal.amount} className="font-[family-name:var(--font-display)] text-[clamp(48px,7vw,140px)] font-bold gold-text animate-bid-pop num">{E.money(l.verbal.amount)}</span></div> : <p className="text-[clamp(16px,1.6vw,28px)] text-muted">Raise your paddle and shout your bid. {E.stepText({ inc: pub.cfg.inc, incCr: pub.cfg.incCr })}.</p>}
             </div>
           )}
           {vaultSealed && <VaultDoor />}
@@ -212,9 +215,9 @@ function Phase({ pub, l }: { pub: Pub; l: PubLot }) {
       <div className="text-center">
         <div className="font-[family-name:var(--font-display)] text-[clamp(70px,12vw,240px)] font-bold leading-none gold-text animate-stamp">SOLD! 🔨</div>
         <div className="mt-[2vh] flex items-center justify-center gap-[1.5vw] text-[clamp(24px,3vw,56px)] font-bold">
-          <span className="text-muted">to</span><TeamBadge no={l.owner} size="xl" /><span className="num">{E.money(l.price ?? 0)}</span>
+          <span className="text-muted">to</span><TeamBadge no={l.owner} size="xl" /><span className="max-w-[40vw] truncate">{pub.names[String(l.owner)] ?? ''}</span><span className="num text-gold">{E.money(l.price ?? 0)}</span>
         </div>
-        {l.reward !== null && l.kind !== 'vault' && <p className="mt-2 text-[clamp(16px,1.6vw,30px)] text-muted">Team {l.owner} answers for <b className="text-fg">{l.reward} pts</b>. Miss it and it opens to everyone!</p>}
+        {l.reward !== null && l.kind !== 'vault' && <p className="mt-2 text-[clamp(16px,1.6vw,30px)] text-muted">They get a secret question for <b className="text-fg">{l.reward} pts</b>. Miss it and it opens to everyone!</p>}
         {l.kind === 'vault' && <div className="mx-auto mt-[2vh] max-w-[40vh]"><VaultDoor /></div>}
       </div>
     );
@@ -250,50 +253,81 @@ function VaultDoor({ open }: { open?: boolean }) {
   );
 }
 
+/** While teams answer, the projector never shows the question: only the team(s) answering see it on their phone. */
 function QuestionView({ pub }: { pub: Pub }) {
   const q = pub.q!;
-  const who = q.elig === 'all' ? `All teams answer · ${q.reward} pts for each correct team` : q.elig === 'owner' ? `Only Team ${q.owner} answers · ${q.reward} pts` : `Team ${q.owner} missed it! OPEN TO EVERYONE · ${q.reward} pts for each correct team`;
+  const owner = q.owner !== null ? (pub.names[String(q.owner)] ?? `Team ${q.owner}`) : '';
+  const steal = q.n === 2;
   return (
-    <div className="grid items-start gap-[3vw] lg:grid-cols-[auto_1fr]">
-      <Countdown deadline={q.deadline} total={pub.cfg.answerSec} size={Math.min(280, Math.max(140, window.innerHeight * 0.26))} label={q.n === 2 ? 'EVERYONE' : 'ANSWER'} />
-      <div className="min-w-0">
-        <div className={cx('inline-block rounded-xl px-[1vw] py-[.6vh] text-[clamp(14px,1.4vw,26px)] font-bold', q.n === 2 ? 'bg-live/20 text-live animate-blink' : 'bg-info/15 text-info')}>{who}</div>
-        <p key={q.win} className="mt-[1.5vh] text-[clamp(24px,3vw,58px)] font-semibold leading-tight animate-rise">{q.prompt}</p>
-        <CodeBlock code={q.code} className="mt-[1.5vh] text-[clamp(14px,1.6vw,30px)]" />
-        {q.image && <img src={q.image} alt="" className="mt-[1.5vh] max-h-[28vh] rounded-2xl" />}
-        {q.type !== 'oneword' ? (
-          <div className="mt-[2vh] grid gap-[1vw] sm:grid-cols-2">
-            {q.options.map((o, i) => (
-              <div key={i} className="flex items-center gap-[1vw] rounded-2xl border border-line-2 bg-ink/60 px-[1.2vw] py-[1.4vh] text-[clamp(18px,2vw,38px)] font-semibold">
-                <span className="grid h-[1.6em] w-[1.6em] shrink-0 place-items-center rounded-lg bg-info/15 font-[family-name:var(--font-display)] text-info">{String.fromCharCode(65 + i)}</span>{o}
-              </div>
-            ))}
-          </div>
-        ) : <p className="mt-[2vh] text-[clamp(18px,2vw,36px)] text-muted">Type a one-word answer on your phone.</p>}
-        <p className="mt-[2vh] text-[clamp(14px,1.3vw,24px)] text-dim">Answer on your phone and press <b className="text-fg">SUBMIT</b>. No changes after submitting.</p>
+    <div className="grid items-center gap-[3vw] lg:grid-cols-[auto_1fr]">
+      <Countdown deadline={q.deadline} total={pub.cfg.answerSec} size={Math.min(320, Math.max(150, window.innerHeight * 0.3))} label={steal ? 'STEAL' : 'ANSWER'} />
+      <div key={q.win} className="min-w-0 animate-rise">
+        <div className={cx('inline-flex items-center gap-2 rounded-xl px-[1vw] py-[.6vh] text-[clamp(14px,1.4vw,26px)] font-bold uppercase tracking-wider', steal ? 'bg-live/20 text-live animate-blink' : 'bg-info/15 text-info')}>
+          {steal ? '⚡ Open to everyone' : q.elig === 'all' ? '⚡ Every team answers' : '🔒 Secret question'}
+        </div>
+        {steal ? (
+          <h3 className="mt-[1.5vh] font-[family-name:var(--font-display)] text-[clamp(40px,5.6vw,110px)] font-bold uppercase leading-[.92]"><span className="text-live">{owner}</span> missed it!</h3>
+        ) : q.elig === 'owner' ? (
+          <h3 className="mt-[1.5vh] font-[family-name:var(--font-display)] text-[clamp(40px,5.6vw,110px)] font-bold uppercase leading-[.92]"><span className="cyan-text">{owner}</span> is answering…</h3>
+        ) : (
+          <h3 className="mt-[1.5vh] font-[family-name:var(--font-display)] text-[clamp(40px,5.6vw,110px)] font-bold uppercase leading-[.92] cyan-text">Answer on your phones</h3>
+        )}
+        <p className="mt-[1.5vh] text-[clamp(18px,2vw,38px)] text-muted">
+          {steal ? <>Every other team can steal it now for <b className="text-fg">{q.reward} pts</b>. Check your phones!</> : q.elig === 'owner' ? <>The question is on their phone only. <b className="text-fg">{q.reward} pts</b> if they crack it in time.</> : <><b className="text-fg">{q.reward} pts</b> for every team that gets it right.</>}
+        </p>
+        <div className="mt-[3vh] flex flex-wrap items-center gap-[1.2vw]">
+          <span className="rounded-2xl border border-line bg-ink/50 px-[1.2vw] py-[1vh] text-[clamp(14px,1.3vw,24px)] text-muted">{q.category}</span>
+          <span className="rounded-2xl border border-line bg-ink/50 px-[1.2vw] py-[1vh] text-[clamp(14px,1.3vw,24px)] text-muted"><b className="font-[family-name:var(--font-display)] text-[1.3em] text-fg num">{q.submitted}</b> {q.submitted === 1 ? 'answer' : 'answers'} locked in</span>
+        </div>
+        <p className="mt-[2vh] text-[clamp(13px,1.2vw,22px)] text-dim">The question and the answer appear here when the timer ends.</p>
       </div>
     </div>
   );
 }
 
+/** Timer over: the question and its answer are revealed together. */
 function ResultView({ pub, l }: { pub: Pub; l: PubLot }) {
   const r = pub.res!;
+  const q = r.q;
+  const owner = l.owner !== null ? (pub.names[String(l.owner)] ?? `Team ${l.owner}`) : '';
   return (
-    <div className="grid gap-[3vw] lg:grid-cols-2">
-      <div>
-        <div className="label text-[clamp(12px,1.1vw,20px)]">Correct answer</div>
-        <div className="font-[family-name:var(--font-display)] text-[clamp(40px,5.5vw,110px)] font-bold leading-none text-ok animate-zoom-in">{r.answer}</div>
-        {r.explain && <p className="mt-2 text-[clamp(16px,1.6vw,30px)] text-muted">{r.explain}</p>}
-        {r.ownerCorrect !== null && l.owner && (
-          <p className={cx('mt-[2vh] text-[clamp(20px,2.2vw,42px)] font-bold', r.ownerCorrect ? 'text-ok' : 'text-live')}>Team {l.owner} {r.ownerCorrect ? 'got it! ✅' : 'missed it ❌'}</p>
+    <div className="grid gap-[2.5vw] lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="min-w-0">
+        <div className="label text-[clamp(12px,1.1vw,20px)]">The question was</div>
+        {q && <p className="mt-[.6vh] text-[clamp(20px,2.4vw,46px)] font-semibold leading-tight animate-rise">{q.prompt}</p>}
+        {q && <CodeBlock code={q.code} className="mt-[1.2vh] text-[clamp(13px,1.4vw,26px)]" />}
+        {q?.image && <img src={q.image} alt="" className="mt-[1.2vh] max-h-[20vh] rounded-2xl" />}
+        {q && q.options.length > 0 ? (
+          <div className="mt-[1.6vh] grid gap-[.8vw] sm:grid-cols-2">
+            {q.options.map((o, i) => {
+              const ok = i === r.answerIdx;
+              return (
+                <div key={i} className={cx('flex items-center gap-[1vw] rounded-2xl border px-[1.1vw] py-[1.1vh] text-[clamp(16px,1.7vw,32px)] font-semibold transition', ok ? 'border-ok bg-ok/15 text-ok shadow-[0_0_40px_rgba(47,213,138,.35)] animate-zoom-in' : 'border-line bg-ink/50 text-muted opacity-60')}>
+                  <span className={cx('grid h-[1.6em] w-[1.6em] shrink-0 place-items-center rounded-lg font-[family-name:var(--font-display)]', ok ? 'bg-ok text-ink' : 'bg-panel-2')}>{ok ? '✓' : String.fromCharCode(65 + i)}</span>{o}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-[1.6vh]">
+            <div className="label text-[clamp(12px,1.1vw,20px)]">Answer</div>
+            <div className="font-[family-name:var(--font-display)] text-[clamp(40px,5vw,100px)] font-bold leading-none text-ok animate-zoom-in">{r.answer}</div>
+          </div>
         )}
+        {r.explain && <p className="mt-[1.6vh] text-[clamp(14px,1.4vw,26px)] text-muted">💡 {r.explain}</p>}
       </div>
-      <div>
-        <div className="label text-[clamp(12px,1.1vw,20px)]">{r.correct} of {r.submitted} answers correct</div>
-        <div className="mt-[1vh] flex flex-wrap gap-[.6vw]">
+      <div className="flex min-w-0 flex-col gap-[1.5vh]">
+        {r.ownerCorrect !== null && l.owner !== null && (
+          <div className={cx('rounded-2xl border p-[1.2vw] animate-zoom-in', r.ownerCorrect ? 'border-ok/50 bg-ok/10' : 'border-live/50 bg-live/10')}>
+            <div className={cx('font-[family-name:var(--font-display)] text-[clamp(26px,3vw,60px)] font-bold uppercase leading-none', r.ownerCorrect ? 'text-ok' : 'text-live')}>{owner}</div>
+            <div className="mt-1 text-[clamp(16px,1.6vw,30px)] font-semibold">{r.ownerCorrect ? 'cracked it! ✅' : 'missed it ❌'}</div>
+          </div>
+        )}
+        <div className="label text-[clamp(12px,1.1vw,20px)]">{r.correct} of {r.submitted} {r.submitted === 1 ? 'answer' : 'answers'} correct</div>
+        <div className="flex flex-wrap gap-[.6vw]">
           {r.scores.length === 0 && <p className="text-[clamp(18px,2vw,36px)] text-muted">Nobody scored this time.</p>}
           {r.scores.slice(0, 40).map((x, i) => (
-            <span key={x.team + x.role} className="rounded-xl border border-ok/40 bg-ok/10 px-[.8vw] py-[.6vh] text-[clamp(16px,1.6vw,30px)] font-bold animate-rise" style={{ animationDelay: `${Math.min(i, 20) * 40}ms` }}>T{x.team} <span className="text-ok">+{x.pts}</span>{x.role === 'owner' && <span className="text-gold"> WINNER</span>}</span>
+            <span key={x.team + x.role} className="rounded-xl border border-ok/40 bg-ok/10 px-[.8vw] py-[.6vh] text-[clamp(14px,1.4vw,26px)] font-bold animate-rise" style={{ animationDelay: `${Math.min(i, 20) * 40}ms` }}>{pub.names[String(x.team)] ?? `T${x.team}`} <span className="text-ok">+{x.pts}</span>{x.role === 'owner' && <span className="text-gold"> ★</span>}</span>
           ))}
         </div>
       </div>
@@ -318,8 +352,8 @@ function MiniBoard({ rows, big }: { rows: PubRow[] | null; big?: boolean }) {
           return (
             <div key={r.team} className={cx('grid grid-cols-[2.2em_1fr_auto] items-center gap-[.8vw] rounded-xl px-[.8vw] py-[.7vh] text-[clamp(14px,1.35vw,26px)]', r.rank === 1 ? 'bg-gold/15' : r.rank <= 3 ? 'bg-info/10' : 'bg-panel-2/60', d > 0 && 'animate-rise')}>
               <span className={cx('font-[family-name:var(--font-display)] font-bold num', r.rank === 1 ? 'text-gold' : 'text-muted')}>#{r.rank}</span>
-              <span className="truncate font-semibold">Team {r.team}{d > 0 && <span className="ml-2 text-ok text-[.8em]">▲{d} 🚀</span>}</span>
-              <span className="text-right"><b className="font-[family-name:var(--font-display)] num">{r.points}</b>{big && <span className="ml-3 text-[.8em] text-muted num">{E.money(r.purse)}</span>}</span>
+              <span className="min-w-0 truncate font-semibold"><span className="text-dim num">T{r.team}</span> {r.name}{d > 0 && <span className="ml-2 text-ok text-[.8em]">▲{d}</span>}</span>
+              <span className="text-right"><b className="font-[family-name:var(--font-display)] num">{r.points}</b><span className="ml-1 text-[.7em] text-muted">pts</span></span>
             </div>
           );
         })}
@@ -335,7 +369,7 @@ function Between({ pub }: { pub: Pub }) {
       <section className="panel flex flex-col justify-center p-[3vw]" style={{ boxShadow: m ? `0 0 0 1px ${m.color}44, 0 0 80px ${m.color}18` : undefined }}>
         <div className="label text-[clamp(12px,1.2vw,22px)]" style={{ color: m.color }}>{pub.practice ? 'Practice auction · dummy money' : 'Live auction'}</div>
         <h2 className="mt-1 font-[family-name:var(--font-display)] text-[clamp(44px,7vw,140px)] font-bold uppercase leading-[.9] cyan-text">Next question coming up</h2>
-        <p className="mt-2 text-[clamp(18px,2vw,36px)] text-muted">Bid to win the question. Answer right for the points; miss it and every other team gets a shot.</p>
+        <p className="mt-2 text-[clamp(18px,2vw,36px)] text-muted">Win the auction, get a secret question, 10 seconds to crack it. Miss it and every other team gets a shot. Only points count.</p>
         {pub.history.length > 0 && (
           <div className="mt-[4vh]">
             <div className="label mb-[1vh] text-[clamp(11px,1vw,17px)]">Recent lots</div>
@@ -344,7 +378,7 @@ function Between({ pub }: { pub: Pub }) {
                 <div key={i} className="flex items-center gap-[1vw] text-[clamp(14px,1.4vw,26px)]">
                   <span className="w-[6em] font-[family-name:var(--font-display)] font-bold text-muted">{h.label}</span>
                   <span className="min-w-0 flex-1 truncate">{h.title}</span>
-                  {h.team ? <><TeamBadge no={h.team} size="sm" /><span className="num">{E.money(h.price ?? 0)}</span></> : <span className="text-dim">{h.status === 'skipped' ? 'skipped' : 'unsold'}</span>}
+                  {h.team ? <><span className="max-w-[12em] truncate text-muted">{pub.names[String(h.team)] ?? `Team ${h.team}`}</span><span className="num text-gold">{E.money(h.price ?? 0)}</span></> : <span className="text-dim">{h.status === 'skipped' ? 'skipped' : 'unsold'}</span>}
                 </div>
               ))}
             </div>
@@ -366,7 +400,7 @@ function Final({ pub }: { pub: Pub }) {
       <div className="grid flex-1 place-items-center text-center">
         <div>
           <div className="font-[family-name:var(--font-display)] text-[clamp(50px,8vw,160px)] font-bold uppercase leading-none cyan-text animate-glow">Final results</div>
-          <p className="mt-3 text-[clamp(18px,2vw,36px)] text-muted">Points + {pub.cfg.conv} per ₹1 Cr left in the purse</p>
+          <p className="mt-3 text-[clamp(18px,2vw,36px)] text-muted">Ranked on points only. Money left in the purse doesn't count.</p>
         </div>
       </div>
     );
@@ -379,10 +413,11 @@ function Final({ pub }: { pub: Pub }) {
           <div className="mb-[1.5vh] text-center animate-zoom-in">
             <div className="text-[clamp(30px,4vw,80px)]">{emoji}</div>
             <div className="label text-[clamp(11px,1vw,18px)]">{label}</div>
-            <div className="font-[family-name:var(--font-display)] text-[clamp(30px,4vw,84px)] font-bold leading-none" style={{ color: rank === 1 ? 'var(--color-gold)' : undefined }}>Team {r.team}</div>
+            <div className="font-[family-name:var(--font-display)] text-[clamp(30px,4vw,84px)] font-bold uppercase leading-none" style={{ color: rank === 1 ? 'var(--color-gold)' : undefined }}>{r.name}</div>
+            <div className="label mt-1 text-[clamp(11px,1vw,18px)]">Team {r.team}</div>
             {r.members.length > 0 && <div className="mt-1 text-[clamp(12px,1.1vw,20px)] text-muted">{r.members.join(' · ')}</div>}
-            <div className="mt-1 font-[family-name:var(--font-display)] text-[clamp(22px,2.6vw,50px)] font-bold num">{r.final} <span className="text-[.6em] text-muted">pts</span></div>
-            <div className="text-[clamp(11px,1vw,18px)] text-dim num">{r.points} pts + {r.cashPts} from {E.money(r.purse)} left</div>
+            <div className="mt-1 font-[family-name:var(--font-display)] text-[clamp(22px,2.6vw,50px)] font-bold num">{r.points} <span className="text-[.6em] text-muted">pts</span></div>
+            <div className="text-[clamp(11px,1vw,18px)] text-dim num">{r.correct} correct {r.correct === 1 ? 'answer' : 'answers'}</div>
           </div>
         )}
         <div className={cx('w-full rounded-t-2xl border border-b-0', rank === 1 ? 'border-gold/60 bg-gold/20' : 'border-info/40 bg-info/10')} style={{ height: h }} />
@@ -398,7 +433,7 @@ function Final({ pub }: { pub: Pub }) {
       </div>
       {f.step >= 3 && rows.length > 3 && (
         <div className="mt-[2vh] flex flex-wrap justify-center gap-[.6vw]">
-          {rows.slice(3, 15).map((r) => <span key={r.team} className="rounded-lg bg-panel-2/70 px-[.8vw] py-[.4vh] text-[clamp(12px,1.1vw,20px)]">#{r.rank} Team {r.team} · <b className="num">{r.final}</b></span>)}
+          {rows.slice(3, 15).map((r) => <span key={r.team} className="rounded-lg bg-panel-2/70 px-[.8vw] py-[.4vh] text-[clamp(12px,1.1vw,20px)]">#{r.rank} {r.name} · <b className="num">{r.points}</b></span>)}
         </div>
       )}
     </div>

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "fflate": "^0.8.2",
     "firebase": "^13.0.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

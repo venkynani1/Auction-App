@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { StoreProvider, useStore } from './store';
 import { initPhotos } from './lib/photos';
 import { unlockAudio } from './lib/sound';
@@ -13,10 +13,13 @@ import { SetupView } from './views/Setup';
 import { parseRoomHash, RoomApp } from './views/Room';
 import { useRoomPublisher } from './lib/useRoomPublisher';
 import { Landing } from './Landing';
-import { HostHome } from './cc/host/HostHome';
-import { HostApp } from './cc/host/Host';
-import { Screen } from './cc/Screen';
-import { Play } from './cc/Play';
+// Code & Chaos screens load on demand, so a team phone downloads only the phone screen.
+const HostHome = lazy(() => import('./cc/host/HostHome').then((m) => ({ default: m.HostHome })));
+const HostApp = lazy(() => import('./cc/host/Host').then((m) => ({ default: m.HostApp })));
+const Screen = lazy(() => import('./cc/Screen').then((m) => ({ default: m.Screen })));
+const Play = lazy(() => import('./cc/Play').then((m) => ({ default: m.Play })));
+const MemoriesPage = lazy(() => import('./cc/Keepsakes').then((m) => ({ default: m.MemoriesPage })));
+const Loading = () => <div className="theme-cc stage-bg grid min-h-[100dvh] place-items-center text-muted">Loading…</div>;
 import { useTeamBids } from './lib/useBids';
 
 type Route = 'console' | 'projector' | 'show' | 'teams' | 'players' | 'setup';
@@ -82,7 +85,7 @@ function Shell() {
 
 type Top =
   | { k: 'landing' } | { k: 'classic' } | { k: 'room'; code: string; team: number | null }
-  | { k: 'cc' } | { k: 'cc-host'; code: string } | { k: 'cc-screen'; code: string } | { k: 'cc-play'; code: string };
+  | { k: 'cc' } | { k: 'cc-host'; code: string } | { k: 'cc-screen'; code: string } | { k: 'cc-play'; code: string } | { k: 'cc-mem'; code: string; key: string };
 
 function top(hash: string): Top {
   const room = parseRoomHash(hash);
@@ -93,6 +96,7 @@ function top(hash: string): Top {
   if ((m = /^cc\/host\/([A-Za-z0-9]+)/.exec(h))) return { k: 'cc-host', code: code(m[1]!) };
   if ((m = /^cc\/screen\/([A-Za-z0-9]+)/.exec(h))) return { k: 'cc-screen', code: code(m[1]!) };
   if ((m = /^play\/([A-Za-z0-9]+)/.exec(h))) return { k: 'cc-play', code: code(m[1]!) };
+  if ((m = /^mem\/([A-Za-z0-9]+)\/([A-Za-z0-9]{12,40})/.exec(h))) return { k: 'cc-mem', code: code(m[1]!), key: m[2]! };
   if (h === 'cc' || h.startsWith('cc/')) return { k: 'cc' };
   if ((ROUTES as string[]).includes(h)) return { k: 'classic' };
   return { k: 'landing' };
@@ -106,10 +110,11 @@ export function App() {
   switch (t.k) {
     case 'landing': return <Landing />;
     case 'room': return <RoomApp code={t.code} team={t.team} />;
-    case 'cc': return <div className="theme-cc"><HostHome /><ConfirmHost /><ToastHost /></div>;
-    case 'cc-host': return <div className="theme-cc"><HostApp key={t.code} code={t.code} /></div>;
-    case 'cc-screen': return <Screen key={t.code} code={t.code} />;
-    case 'cc-play': return <Play key={t.code} code={t.code} />;
+    case 'cc': return <Suspense fallback={<Loading />}><div className="theme-cc"><HostHome /><ConfirmHost /><ToastHost /></div></Suspense>;
+    case 'cc-host': return <Suspense fallback={<Loading />}><div className="theme-cc"><HostApp key={t.code} code={t.code} /></div></Suspense>;
+    case 'cc-screen': return <Suspense fallback={<Loading />}><Screen key={t.code} code={t.code} /></Suspense>;
+    case 'cc-play': return <Suspense fallback={<Loading />}><Play key={t.code} code={t.code} /></Suspense>;
+    case 'cc-mem': return <Suspense fallback={<Loading />}><MemoriesPage key={t.key} code={t.code} mk={t.key} /></Suspense>;
     default: return <StoreProvider><Shell /></StoreProvider>;
   }
 }

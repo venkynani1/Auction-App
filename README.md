@@ -99,7 +99,7 @@ The room code belongs to the laptop that first opened it. If you switch laptops,
 
 ## Code & Chaos
 
-Needs the Firebase setup above (same project, same environment variables). **Paste `database.rules.json` into Firebase again**: it now contains the Code & Chaos rules.
+Needs the Firebase setup above (same project, same environment variables). **Paste `database.rules.json` into Firebase again**: it now contains the Code & Chaos rules (team selfies, access passes and memories need the newest version).
 
 **Links**
 
@@ -114,28 +114,38 @@ Needs the Firebase setup above (same project, same environment variables). **Pas
 **Running it**
 
 1. **Create event** with the number of teams (team numbers 1…N; change them under **Teams**).
-2. Teams scan the QR, enter their **team number, all four names and a 4–6 digit PIN**. Optional registration code under **Teams**.
-   Duplicate team numbers are refused. A team that changes phones signs in with its PIN; the old phone is signed out.
+2. Teams scan the QR and register like Prompt to Pixel: **team name, all four names, college (optional) and a 4–6 digit PIN** →
+   **team selfie** (camera or gallery) → their **access pass** (download as an image). Team numbers are given out automatically.
+   Teammates scan the **"Teammates: get the pass"** QR on the team phone to save the same pass on their own phones.
+   Optional registration code under **Teams**. A team that changes phones signs in with its team number and PIN; the old phone is signed out.
    **Teams → Reset PIN** if a team forgets it.
 3. **Start practice auction** (optional, dummy money, thrown away), then **Start actual event**: every team gets ₹20 Cr and 0 points.
 4. One continuous auction. Press **NEXT QUESTION**: a random unused question (or one you pick, or only Medium / Hard) goes up for auction.
    Teams bid (out loud, or on their phones) → **CONFIRM SALE** (team number + price, checked against the purse) → **REVEAL QUESTION**.
-5. Only the winning team answers (10 seconds). **Right**: they get the reward. **Wrong**: the question automatically opens to every
-   other team for 10 seconds, and every team that answers correctly gets 50% of the reward (Settings).
+5. The question goes **only to the winning team's phone** (10 seconds). The projector shows "Team X is answering…" and never the question.
+   **Right**: they get the reward. **Wrong**: the question opens to every other team's phone for 10 seconds, and every team that answers
+   correctly gets 50% of the reward (Settings). When the window closes (as soon as everyone who may answer has answered, or the timer ends),
+   the projector and every phone reveal **the question and the correct answer** together.
    Unsold questions can be asked to everyone, or skipped.
 6. Keep going as long as you like. **🏁 Finish auction** ends it; then reveal 3rd place, runner-up and champions one at a time.
+7. **Memories** unlock on every team phone (and on every teammate's phone that scanned the pass QR): pick your name, then
+   **Download memories** (ZIP: access pass, final scorecard, a card for every question the team played with what they answered and the points,
+   the team selfie, and a LinkedIn post) and **Copy LinkedIn post**: the same NEXUS 2026 template as Prompt to Pixel, written for that person
+   (it names their teammates, team, position, points and best question).
 
 **Rules built in**
 
 - Each team starts with ₹20 Cr. Every question starts at ₹20 L; bids go up ₹5 L at a time below ₹1 Cr, then ₹0.25 Cr at a time (95 L → 1 Cr → 1.25 Cr → 1.5 Cr …).
 - Medium questions are worth 100 points, Hard 200 (Settings).
-- Final points = points + 50 per full ₹1 Cr left (Settings).
-- 136 built-in medium and hard questions (coding, tech & AI, cloud/SQL/testing, logic, movies, sports, emoji). Add, edit, archive, import/export JSON or CSV under **Questions**. The **Played** tab lists every question so far.
+- **The leaderboard is points only.** Money left in the purse is worth nothing at the end. Ties: more correct answers, then whoever reached the score first.
+- 205 built-in questions in several formats: multiple choice, true/false, **type the answer** (one word, spelling-tolerant), spot the bug,
+  fill the blank, guess the output (Python, JavaScript, Java, C, SQL), odd one out, acronyms, rapid maths & sequences, emoji puzzles,
+  movies and sports. Add, edit, archive, import/export JSON or CSV under **Questions**. The **Played** tab lists every question so far.
 - Answer windows are timed by the Firebase server: answers after the deadline are refused, and each team can answer once.
 - **Void & replay** for technical problems, **± Points / cash** for manual fixes. Every change is in the **audit log**; **Export results (CSV)** at the end.
 - The game saves itself after every action (this browser + Firebase).
 
-**Keep the answers secret**: phones and the projector only get a question when it is revealed, and its answer only after the window closes. The 120 built-in questions are also in this public GitHub repo, so if teams might look, edit them or import your own under **Questions**.
+**Keep the answers secret**: a question only reaches the phones of teams that may answer it, the projector gets it (with the answer) only after the window closes. The built-in questions are also in this public GitHub repo, so if teams might look, edit them or import your own under **Questions**.
 
 ## Extras
 

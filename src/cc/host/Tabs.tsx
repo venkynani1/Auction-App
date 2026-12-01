@@ -14,6 +14,7 @@ export function TeamsTab() {
   const { s, act, online } = useHost();
   const [edit, setEdit] = useState<number | null>(null);
   const [names, setNames] = useState(['', '', '', '']);
+  const [tname, setTname] = useState('');
   const [pinFor, setPinFor] = useState<number | null>(null);
   const [pin, setPin] = useState('');
   const [nos, setNos] = useState(() => rangeText(s.cfg.teamNos));
@@ -51,12 +52,12 @@ export function TeamsTab() {
                   {t.members ? <span className="inline-flex items-center gap-1.5"><span className={cx('h-2 w-2 rounded-full', online.has(t.no) ? 'bg-ok' : 'bg-line-2')} />{online.has(t.no) ? 'Online' : 'Offline'}</span> : <span className="text-dim">Not registered</span>}
                   {!t.eligible && <span className="ml-2 text-warn">removed</span>}
                 </td>
-                <td className="p-3">{t.members ? t.members.join(', ') : '—'}</td>
+                <td className="p-3">{t.members ? <><b>{E.teamName(s, t.no)}</b> {t.selfie ? '📸' : <span className="text-xs text-warn">no selfie</span>}<div className="text-muted">{t.members.join(', ')}{t.college ? ` · ${t.college}` : ''}</div></> : '—'}</td>
                 <td className="p-3 text-right num">{t.members ? E.money(E.purseOf(s, t.no)) : ''}</td>
                 <td className="p-3 text-right num">{t.members ? E.pointsOf(s, t.no) : ''}</td>
                 <td className="p-3">
                   <div className="flex justify-end gap-1">
-                    {t.members && <Btn size="xs" variant="ghost" onClick={() => { setEdit(t.no); setNames([...t.members!]); }}>Edit names</Btn>}
+                    {t.members && <Btn size="xs" variant="ghost" onClick={() => { setEdit(t.no); setNames([...t.members!]); setTname(E.teamName(s, t.no)); }}>Edit names</Btn>}
                     {t.members && <Btn size="xs" variant="ghost" onClick={() => { setPinFor(t.no); setPin(''); }}>Reset PIN</Btn>}
                     {t.members && <Btn size="xs" variant="ghost" className="hover:!text-live" onClick={async () => {
                       if (!(await confirmDialog(`Clear Team ${t.no}'s registration?`, 'Names, PIN and the signed-in phone are removed so the team can register again. Purchases and points are kept.', 'Clear'))) return;
@@ -71,8 +72,9 @@ export function TeamsTab() {
       </div>
 
       <Modal open={edit !== null} onClose={() => setEdit(null)} title={`Team ${edit} members`}>
-        <div className="grid gap-2">{names.map((n, i) => <input key={i} id={`member-${i}`} className="field" value={n} maxLength={40} onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Member ${i + 1}`} />)}</div>
-        <div className="mt-4 flex justify-end"><Btn variant="primary" onClick={() => { if (act((x) => E.editTeam(x, edit!, names), 'Saved.')) setEdit(null); }}>Save</Btn></div>
+        <Field label="Team name"><input id="team-name" className="field" value={tname} maxLength={32} onChange={(e) => setTname(e.target.value)} /></Field>
+        <div className="mt-3 grid gap-2">{names.map((n, i) => <input key={i} id={`member-${i}`} className="field" value={n} maxLength={40} onChange={(e) => setNames(names.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Member ${i + 1}`} />)}</div>
+        <div className="mt-4 flex justify-end"><Btn variant="primary" onClick={() => { if (act((x) => E.editTeam(x, edit!, names, tname), 'Saved.')) setEdit(null); }}>Save</Btn></div>
       </Modal>
       <Modal open={pinFor !== null} onClose={() => setPinFor(null)} title={`New PIN for Team ${pinFor}`}>
         <p className="text-sm text-muted">The team's phone is signed out. Tell the team the new PIN; they sign back in with their team number and this PIN.</p>
@@ -344,7 +346,6 @@ export function SettingsTab() {
           <Field label="Default bidding">
             <select id="set-bidmode" className="field" value={c.bidMode ?? 'physical'} onChange={(e) => set({ bidMode: e.target.value as 'physical' | 'mobile' })}><option value="physical">Out loud (host enters the winner)</option><option value="mobile">On team phones</option></select>
           </Field>
-          <Field label="Points per ₹1 Cr left at the end"><input id="set-conv" className="field num" type="number" value={c.conv} onChange={(e) => set({ conv: num(e.target.value, 0, 1000) })} /></Field>
           <Field label="Planned length (minutes, for the timer)"><input id="set-minutes" className="field num" type="number" value={E.EVENT_MINUTES(c)} onChange={(e) => set({ schedule: [num(e.target.value, 10, 600)] })} /></Field>
           <Field label="Practice purse (lakh)"><input id="set-ppurse" className="field num" type="number" value={c.practicePurse} onChange={(e) => set({ practicePurse: num(e.target.value, 100, 100000) })} /></Field>
           <Field label="Leaderboard on the projector">
