@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ccConfigured } from '../fb';
 import { createEvent, forgetEvent, myEvents } from './store';
 import { deleteEvent } from '../fb';
+import { Backdrop } from '../ui';
 import { Btn, confirmDialog, Field, toast } from '../../components/ui';
 
 export function HostHome() {
@@ -25,11 +26,11 @@ export function HostHome() {
   };
 
   return (
-    <div className="stage-bg min-h-screen">
-      <div className="circuit pointer-events-none fixed inset-0 opacity-50" />
-      <main className="relative mx-auto max-w-3xl px-4 py-10">
+    <div className="relative min-h-screen">
+      <Backdrop />
+      <main className="stagger relative z-10 mx-auto max-w-3xl px-4 py-10">
         <a href="#" className="label hover:text-fg">← All games</a>
-        <h1 className="mt-3 font-[family-name:var(--font-display)] text-[clamp(40px,7vw,72px)] font-bold uppercase leading-[.9]"><span className="cyan-text">Code</span> <span className="text-gold">&amp;</span> <span className="cyan-text">Chaos</span></h1>
+        <h1 className="glitch mt-3 font-[family-name:var(--font-display)] text-[clamp(48px,9vw,96px)] font-bold uppercase leading-[.9]" data-text="Code & Chaos"><span className="cyan-text">Code</span> <span className="text-gold glow-gold">&amp;</span> <span className="cyan-text">Chaos</span></h1>
         <p className="mt-2 text-lg text-muted">Bid smart. Think fast. Rule the arena. Host dashboard.</p>
 
         {!ccConfigured ? (
@@ -39,14 +40,14 @@ export function HostHome() {
           </div>
         ) : (
           <>
-            <section className="panel mt-8 p-6">
-              <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold uppercase">New event</h2>
+            <section className="panel hero-border mt-8 p-6">
+              <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold uppercase">⚡ New event</h2>
               <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto_auto]">
                 <Field label="Event name"><input id="ev-name" className="field" value={name} onChange={(e) => setName(e.target.value)} /></Field>
                 <Field label="Date"><input id="ev-date" type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
                 <Field label="Teams"><input id="ev-teams" type="number" min={2} max={80} className="field !w-24 num" value={teams} onChange={(e) => setTeams(e.target.value)} /></Field>
               </div>
-              <p className="mt-3 text-sm text-dim">Defaults: 4 players and one phone per team, ₹20 Cr purse, bids from ₹20 L, one continuous auction with 136 medium and hard questions. You finish whenever you like. You can change everything before the event starts.</p>
+              <p className="mt-3 text-sm text-dim">Defaults: 4 players and one phone per team, ₹20 Cr purse, bids from ₹20 L, one continuous auction with 205 questions in many formats. You finish whenever you like. You can change everything before the event starts.</p>
               <Btn variant="primary" size="lg" className="mt-5" disabled={busy} onClick={create}>{busy ? 'Creating…' : 'Create event'}</Btn>
             </section>
 
@@ -56,7 +57,7 @@ export function HostHome() {
               <div className="mt-4 flex flex-col gap-2">
                 {list.length === 0 && <p className="text-muted">None yet.</p>}
                 {list.map((e) => (
-                  <div key={e.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel-2/60 p-3">
+                  <div key={e.code} className="tile flex flex-wrap items-center gap-3 p-3 transition hover:border-info/50">
                     <span className="rounded-lg bg-info/15 px-2.5 py-1 font-[family-name:var(--font-display)] text-lg font-bold tracking-widest text-info">{e.code}</span>
                     <span className="min-w-0 flex-1 truncate font-semibold">{e.name}</span>
                     <span className="text-xs text-dim">{new Date(e.at).toLocaleDateString()}</span>

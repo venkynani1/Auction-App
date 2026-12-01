@@ -1,33 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useServerNow } from './fb';
 import { ROUND_META } from './engine';
 import { cx } from '../components/ui';
 
-/** Seconds left until a server-time deadline, as a ring (big) or a pill. */
+/** Seconds left until a server-time deadline, as a glowing ring that pulses in the last seconds. */
 export function Countdown({ deadline, total, size = 120, label }: { deadline: number | null | undefined; total: number; size?: number; label?: string }) {
   const now = useServerNow(100);
   if (!deadline) return null;
   const ms = Math.max(0, deadline - now);
   const secs = Math.ceil(ms / 1000);
   const frac = Math.min(1, ms / (total * 1000));
-  const r = 44, Cc = 2 * Math.PI * r;
-  const danger = secs <= 3;
-  const color = secs === 0 ? 'var(--color-live)' : danger ? 'var(--color-live)' : secs <= 10 ? 'var(--color-gold)' : 'var(--color-info)';
+  const r = 44;
+  const danger = secs <= 3 && secs > 0;
+  const color = secs === 0 ? '#ff3b55' : danger ? '#ff3b55' : secs <= Math.min(10, total / 2) ? '#ffc83d' : '#22e3ff';
+  // tick marks around the ring
+  const ticks = Math.min(total, 30);
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }} role="timer" aria-label={`${secs} seconds left`}>
-      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-        <circle cx="50" cy="50" r={r} fill="none" stroke="var(--color-line)" strokeWidth="7" />
-        <circle cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round" strokeDasharray={Cc} strokeDashoffset={Cc * (1 - frac)} style={{ transition: 'stroke-dashoffset .1s linear', filter: `drop-shadow(0 0 6px ${color})` }} />
+      {danger && <span className="ring-pulse" style={{ ['--rc' as string]: color }} />}
+      <div className="absolute inset-[6%] rounded-full" style={{ background: `radial-gradient(circle, ${color}22, transparent 70%)` }} />
+      <svg viewBox="0 0 100 100" className="relative h-full w-full -rotate-90">
+        {Array.from({ length: ticks }, (_, i) => {
+          const a = (i / ticks) * Math.PI * 2, on = i / ticks < frac;
+          return <line key={i} x1={50 + Math.cos(a) * 49} y1={50 + Math.sin(a) * 49} x2={50 + Math.cos(a) * 46.5} y2={50 + Math.sin(a) * 46.5} stroke={on ? color : '#1a2f5e'} strokeWidth="1.2" strokeLinecap="round" />;
+        })}
+        <circle cx="50" cy="50" r={r - 4} fill="none" stroke="#0d1b3d" strokeWidth="6" />
+        <circle cx="50" cy="50" r={r - 4} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={2 * Math.PI * (r - 4)} strokeDashoffset={2 * Math.PI * (r - 4) * (1 - frac)} style={{ transition: 'stroke-dashoffset .1s linear, stroke .3s', filter: `drop-shadow(0 0 6px ${color})` }} />
       </svg>
       <div className="absolute inset-0 grid place-items-center text-center">
         <div>
-          <div key={danger ? secs : 'n'} className={cx('font-[family-name:var(--font-display)] font-bold leading-none num', danger && 'animate-count')} style={{ fontSize: size * 0.38, color: secs === 0 ? 'var(--color-live)' : undefined }}>{secs}</div>
-          {label && <div className="label mt-0.5" style={{ fontSize: Math.max(9, size * 0.075) }}>{secs === 0 ? 'TIME UP' : label}</div>}
+          <div key={danger ? secs : 'n'} className={cx('font-[family-name:var(--font-display)] font-bold leading-none num', danger && 'animate-count')} style={{ fontSize: size * 0.36, color: secs <= 3 ? color : undefined, textShadow: `0 0 ${size * 0.12}px ${color}88` }}>{secs}</div>
+          {label && <div className="label mt-0.5" style={{ fontSize: Math.max(9, size * 0.07), color: secs === 0 ? color : undefined }}>{secs === 0 ? 'TIME UP' : label}</div>}
         </div>
       </div>
     </div>
   );
+}
+
+/** The moving neon backdrop behind every Code & Chaos screen. `lite` drops the grid floor (phones). */
+export function Backdrop({ lite = false, dots = 18 }: { lite?: boolean; dots?: number }) {
+  const ps = useMemo(() => Array.from({ length: dots }, (_, i) => ({
+    left: `${(i * 53) % 100}%`, dur: `${14 + ((i * 7) % 12)}s`, delay: `-${(i * 3.7) % 20}s`, o: 0.25 + ((i * 13) % 50) / 100, s: 2 + (i % 3),
+  })), [dots]);
+  return (
+    <div className={cx('cc-backdrop', lite && 'lite')} aria-hidden>
+      <div className="blob b1" /><div className="blob b2" /><div className="blob b3" />
+      <div className="horizon" /><div className="floor" />
+      {ps.map((p, i) => <span key={i} className="dot" style={{ left: p.left, animationDuration: p.dur, animationDelay: p.delay, width: p.s, height: p.s, ['--o' as string]: p.o }} />)}
+      <div className="noise" />
+    </div>
+  );
+}
+
+/** A number that rolls to its new value. */
+export function RollNumber({ value, format = (n: number) => String(Math.round(n)), ms = 700, className }: { value: number; format?: (n: number) => string; ms?: number; className?: string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = performance.now(), a = from.current, b = value;
+    if (a === b) return;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms), e = 1 - Math.pow(1 - k, 3);
+      setShown(a + (b - a) * e);
+      if (k < 1) raf = requestAnimationFrame(step); else from.current = b;
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); from.current = b; };
+  }, [value, ms]);
+  return <span className={cx('num', className)}>{format(shown)}</span>;
+}
+
+/** Short vibration on phones that support it (answer locked, you won the lot…). */
+export const buzz = (p: number | number[] = 30) => { try { navigator.vibrate?.(p); } catch { /* not supported */ } };
+
+/** Remounts its children (replaying their entry animation) whenever `k` changes. */
+export function Scene({ k, children, className }: { k: string; children: React.ReactNode; className?: string }) {
+  return <div key={k} className={cx('a-up', className)}>{children}</div>;
 }
 
 export function useLeft(deadline: number | null | undefined) {
@@ -85,5 +135,5 @@ export function clock(ms: number) {
 /** Medium / Hard badge for a question. */
 export function DiffChip({ d, className = '' }: { d: string; className?: string }) {
   const hard = d === 'Hard';
-  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-widest ${hard ? 'bg-live/20 text-live' : 'bg-gold/15 text-gold'} ${className}`}>{d === 'Hard' ? '🔥 Hard' : d}</span>;
+  return <span className={`chip ${hard ? 'border-live/50 bg-live/15 text-live shadow-[0_0_18px_-6px_#ff3b55]' : 'border-gold/40 bg-gold/10 text-gold'} ${className}`}>{d === 'Hard' ? '🔥 Hard' : d === 'Easy' ? '🌱 Easy' : '⚡ ' + d}</span>;
 }

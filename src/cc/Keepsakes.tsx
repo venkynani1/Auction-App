@@ -9,6 +9,7 @@ import type { MemProfile } from './engine';
 import { canvasBlob, renderPass, renderQuestionCard, renderScorecard, saveBlob } from './cards';
 import { copyText, linkedInPost, normMem, ordinal, passId, prepareSelfie, type MemRecord } from './memories';
 import { Btn, cx } from '../components/ui';
+import { Backdrop } from './ui';
 
 const slug = (s: string) => s.normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'team';
 
@@ -48,20 +49,20 @@ export function SelfieStep({ code, team, mk, name, members, onDone }: { code: st
     else setErr(r === 'offline' ? 'No connection. Check your internet and try again.' : 'Could not save the photo. Ask the host to check your team.');
   };
   return (
-    <section className="flex flex-col gap-4">
+    <section className="stagger flex flex-col gap-4">
       <Steps at={2} />
       <div>
-        <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold uppercase leading-none">Team selfie</h1>
+        <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold uppercase leading-none">Team <span className="cyan-text">selfie</span></h1>
         <p className="mt-2 text-muted">Squeeze in, <b className="text-fg">{name}</b>! It goes on your access pass and your memories. It is never shown on the big screen.</p>
         <p className="mt-1 text-sm text-dim">{members.join(' · ')}</p>
       </div>
       <input ref={camera} type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={gallery} type="file" accept="image/*" className="sr-only" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ''; }} />
       {prep
-        ? <img src={prep} alt="Your team selfie" className="w-full rounded-2xl border border-line" />
+        ? <img src={prep} alt="Your team selfie" className="a-pop w-full rounded-2xl border border-info/40 shadow-[0_0_50px_-14px_#22e3ff]" />
         : (
-          <button type="button" onClick={() => camera.current?.click()} className="grid aspect-[4/3] place-items-center rounded-2xl border-2 border-dashed border-line-2 bg-panel/60 px-8 text-center text-muted">
-            <span><span className="block text-5xl">📸</span><span className="mt-2 block">{busy === 'prep' ? 'Preparing photo…' : 'Everyone in the frame, then tap here'}</span></span>
+          <button type="button" onClick={() => camera.current?.click()} className="hero-border grid aspect-[4/3] place-items-center rounded-2xl bg-panel/60 px-8 text-center text-muted">
+            <span><span className="a-float block text-6xl">📸</span><span className="mt-2 block">{busy === 'prep' ? 'Preparing photo…' : 'Everyone in the frame, then tap here'}</span></span>
           </button>
         )}
       {err && <p role="alert" className="rounded-lg bg-live/10 px-3 py-2 text-sm text-live">{err}</p>}
@@ -107,8 +108,8 @@ export function PassCard({ prof, selfie, className }: { prof: MemProfile; selfie
   return (
     <div className={cx('flex flex-col items-center gap-3', className)}>
       {url
-        ? <img src={url} alt={`Access pass for ${prof.name}, team ${prof.team}: ${prof.members.join(', ')}`} className="w-full max-w-sm rounded-[22px] shadow-[0_0_50px_rgba(34,227,255,.3)] animate-zoom-in" />
-        : <div className="grid aspect-[1080/1760] w-full max-w-sm place-items-center rounded-[22px] bg-panel text-muted">{err ?? 'Printing your pass…'}</div>}
+        ? <img src={url} alt={`Access pass for ${prof.name}, team ${prof.team}: ${prof.members.join(', ')}`} className="a-flip w-full max-w-sm rounded-[22px] shadow-[0_0_60px_rgba(34,227,255,.35)]" />
+        : <div className="grid aspect-[1080/1760] w-full max-w-sm place-items-center rounded-[22px] bg-panel text-muted"><span className="flex items-center gap-2">{err ?? <>Printing your pass <span className="typing text-info"><span /><span /><span /></span></>}</span></div>}
       <Btn variant="gold" size="lg" className="w-full max-w-sm" disabled={!url} onClick={async () => canvas.current && saveBlob(await canvasBlob(canvas.current), `${passId(prof)}-access-pass.png`)}>⬇ Download access pass</Btn>
     </div>
   );
@@ -160,16 +161,16 @@ export function MemoriesPanel({ code, mk, m, shareable }: { code: string; mk: st
   const pickMe = (x: string) => { setMe(x); setShowPost(false); try { localStorage.setItem(`cc:me:${mk}`, x); } catch { /* */ } };
   const post = linkedInPost(p, d, me);
   return (
-    <section className="panel flex flex-col gap-4 p-5">
+    <section className="panel hero-border a-up flex flex-col gap-4 p-5" style={{ ['--hb1' as string]: '#ffc83d' }}>
       <div>
-        <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold uppercase">Your memories</h2>
+        <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold uppercase">Your <span className="gold-text">memories</span> 📸</h2>
         <p className="mt-1 text-sm text-muted">Access pass, scorecard, a card for every question you played, your selfie and a LinkedIn post.</p>
       </div>
       <div>
         <span className="label">Who are you?</span>
         <div className="mt-2 grid grid-cols-2 gap-2">
           {p.members.map((x) => (
-            <button key={x} onClick={() => pickMe(x)} className={cx('truncate rounded-xl border px-3 py-2.5 text-sm font-semibold transition', me === x ? 'border-info bg-info/15 text-info' : 'border-line-2 bg-panel-2')}>{x}</button>
+            <button key={x} onClick={() => pickMe(x)} className={cx('opt-btn tile truncate px-3 py-2.5 text-sm font-semibold', me === x ? 'border-info bg-info/15 text-info shadow-[0_0_24px_-8px_#22e3ff]' : '')}>{me === x ? '✓ ' : ''}{x}</button>
           ))}
         </div>
         <p className="mt-1 text-xs text-dim">Your LinkedIn post is written for you, naming your teammates.</p>
@@ -230,7 +231,7 @@ export function MemoriesPage({ code, mk }: { code: string; mk: string }) {
       <div className="flex flex-col gap-5">
         <div>
           <p className="label">{p.event}{p.date ? ` · ${p.date}` : ''}</p>
-          <h1 className="mt-1 font-[family-name:var(--font-display)] text-5xl font-bold uppercase leading-none cyan-text">{p.name}</h1>
+          <h1 className="a-flip mt-1 font-[family-name:var(--font-display)] text-5xl font-bold uppercase leading-none cyan-text">{p.name}</h1>
           <p className="mt-2 text-muted">Team {p.team} · {p.members.join(', ')}</p>
         </div>
         {m.data?.ready ? (
@@ -254,11 +255,11 @@ export function QuestionList({ m }: { m: MemRecord }) {
   const qs = m.data?.questions ?? [];
   if (!qs.length) return null;
   return (
-    <div className="panel p-4">
+    <div className="panel a-up p-4">
       <h3 className="font-[family-name:var(--font-display)] text-xl font-bold uppercase">Your questions</h3>
-      <ul className="mt-2 flex flex-col gap-2">
+      <ul className="stagger mt-2 flex flex-col gap-2">
         {qs.map((q, i) => (
-          <li key={i} className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-xl bg-ink/50 px-3 py-2">
+          <li key={i} className="tile grid grid-cols-[1fr_auto] items-center gap-3 px-3 py-2">
             <div className="min-w-0">
               <p className="text-xs text-muted">{q.label} · {q.how === 'bought' ? 'won at auction' : q.how === 'steal' ? 'stolen' : 'open to all'}</p>
               <p className="truncate font-semibold">{q.title}</p>
@@ -272,14 +273,15 @@ export function QuestionList({ m }: { m: MemRecord }) {
 }
 
 function Stat({ k, v, sub }: { k: string; v: string; sub?: string }) {
-  return <div className="rounded-2xl border border-line bg-panel p-3 text-center"><div className="label">{k}</div><div className="font-[family-name:var(--font-display)] text-3xl font-bold num">{v}{sub && <span className="ml-1 text-sm font-normal text-muted">{sub}</span>}</div></div>;
+  return <div className="tile a-pop p-3 text-center"><div className="label">{k}</div><div className="font-[family-name:var(--font-display)] text-3xl font-bold num">{v}{sub && <span className="ml-1 text-sm font-normal text-muted">{sub}</span>}</div></div>;
 }
 
 function MemShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="theme-cc stage-bg min-h-[100dvh] pb-10">
-      <header className="border-b border-line bg-ink/80 px-4 py-3 backdrop-blur"><div className="mx-auto max-w-xl font-[family-name:var(--font-display)] text-xl font-bold uppercase"><span className="cyan-text">Code</span> <span className="text-gold">&amp;</span> <span className="cyan-text">Chaos</span> <span className="ml-2 text-sm font-semibold text-muted">· Memories</span></div></header>
-      <main className="mx-auto max-w-xl px-4 py-5">{children}</main>
+    <div className="theme-cc relative min-h-[100dvh] pb-10">
+      <Backdrop lite dots={10} />
+      <header className="glass relative z-10 border-b border-white/5 px-4 py-3"><div className="mx-auto max-w-xl font-[family-name:var(--font-display)] text-xl font-bold uppercase"><span className="cyan-text">Code</span> <span className="text-gold">&amp;</span> <span className="cyan-text">Chaos</span> <span className="ml-2 text-sm font-semibold text-muted">· Memories</span></div></header>
+      <main className="relative z-10 mx-auto max-w-xl px-4 py-5">{children}</main>
     </div>
   );
 }

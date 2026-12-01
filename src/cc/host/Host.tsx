@@ -3,7 +3,7 @@ import * as E from '../engine';
 import type { HostState, Lot } from '../types';
 import { coKey, hostLink, joinLink, serverNow, useServerNow } from '../fb';
 import { HostProvider, useHost } from './store';
-import { clock, CodeBlock, Countdown, DiffChip, QR, TeamBadge } from '../ui';
+import { Backdrop, clock, CodeBlock, Countdown, DiffChip, QR, RollNumber, TeamBadge } from '../ui';
 import { Btn, confirmDialog, ConfirmHost, cx, Field, Label, Modal, toast, ToastHost } from '../../components/ui';
 import { copyText } from '../../lib/util';
 import { unlockAudio } from '../../lib/sound';
@@ -29,8 +29,9 @@ function HostShell() {
   const sch = E.scheduleStatus(s, now);
   const total = E.EVENT_MINUTES(s.cfg);
   return (
-    <div className="stage-bg min-h-screen" onClick={unlockAudio}>
-      <header className="z-50 border-b border-line bg-ink/90 backdrop-blur md:sticky md:top-0">
+    <div className="relative min-h-screen" onClick={unlockAudio}>
+      <Backdrop lite dots={12} />
+      <header className="glass relative z-50 border-b border-white/5 md:sticky md:top-0">
         <div className="mx-auto flex max-w-[1700px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
           <a href="#cc" className="font-[family-name:var(--font-display)] text-xl font-bold uppercase"><span className="cyan-text">Code</span><span className="text-gold">&amp;</span><span className="cyan-text">Chaos</span></a>
           <span className="rounded-md bg-info/15 px-2 py-0.5 font-[family-name:var(--font-display)] font-bold tracking-widest text-info">{s.code}</span>
@@ -49,11 +50,11 @@ function HostShell() {
         </div>
         <nav className="mx-auto flex max-w-[1700px] gap-1 overflow-x-auto px-3 pb-1.5 scroll-thin">
           {TABS.map(([k, l]) => (
-            <button key={k} onClick={() => setTab(k)} className={cx('whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-panel-2 text-info' : 'text-muted hover:text-fg')}>{l}</button>
+            <button key={k} onClick={() => setTab(k)} className={cx('relative whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors', tab === k ? 'bg-info/10 text-info shadow-[inset_0_-2px_0_#22e3ff]' : 'text-muted hover:bg-white/5 hover:text-fg')}>{l}</button>
           ))}
         </nav>
       </header>
-      <main className="mx-auto max-w-[1700px] px-4 py-4">
+      <main key={tab} className="a-up relative z-10 mx-auto max-w-[1700px] px-4 py-4">
         {tab === 'live' && <Live />}
         {tab === 'teams' && <TeamsTab />}
         {tab === 'lots' && <LotsTab />}
@@ -138,7 +139,7 @@ function RegistrationPanel() {
   const link = joinLink(s.code);
   const allowed = s.cfg.teamNos.filter((n) => s.teams[n]?.eligible);
   return (
-    <div className="panel p-5 sm:p-7">
+    <div className="panel hero-border a-up p-5 sm:p-7">
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         <div>
           <QR text={link} className="mx-auto w-full max-w-[160px] sm:max-w-[300px] lg:mx-0" />
@@ -149,7 +150,7 @@ function RegistrationPanel() {
         </div>
         <div>
           <Label>Team registration · one phone per team</Label>
-          <div className="mt-1 font-[family-name:var(--font-display)] text-6xl font-bold num"><span className="text-info">{regs.length}</span><span className="text-dim"> / {allowed.length}</span></div>
+          <div className="mt-1 font-[family-name:var(--font-display)] text-6xl font-bold"><RollNumber value={regs.length} className="text-info glow-cyan" /><span className="text-dim num"> / {allowed.length}</span></div>
           <p className="text-muted">teams registered · {online.size} phones online · registration is <b className={s.regOpen ? 'text-ok' : 'text-live'}>{s.regOpen ? 'open' : 'closed'}</b>{s.cfg.regCode ? ` · code ${s.cfg.regCode}` : ''}</p>
           <div className="mt-4 flex flex-wrap gap-1.5">
             {allowed.map((no) => {
@@ -187,8 +188,8 @@ function NextLot() {
   const n = s.lots.filter((l) => l.practice === practice).reduce((m, l) => Math.max(m, l.seq), 0) + 1;
   const go = () => { if (act((x) => E.nextQuestion(x, serverNow(), { qid: qid || undefined, difficulty: diff }))) setQid(''); };
   return (
-    <div className="panel overflow-hidden">
-      <div className="border-b border-line p-5 sm:p-7" style={{ background: 'linear-gradient(120deg, #22e3ff22, transparent 60%)' }}>
+    <div className="panel hero-border a-up overflow-hidden">
+      <div className="relative border-b border-white/5 p-5 sm:p-7" style={{ background: 'linear-gradient(120deg, #22e3ff22, #8b5cff14 45%, transparent 70%)' }}>
         <Label>{practice ? 'Practice (dummy money)' : `${played(s)} questions played`}</Label>
         <h2 className="mt-1 font-[family-name:var(--font-display)] text-[clamp(30px,4vw,54px)] font-bold uppercase leading-none">{practice ? `Practice ${n}` : `Lot ${String(n).padStart(2, '0')}`}: next question</h2>
         <p className="mt-2 text-sm text-muted">A random unused question goes up for auction. The winning team answers alone; if they get it wrong, it opens to every other team.</p>
@@ -237,13 +238,13 @@ function LotHeader({ l }: { l: Lot }) {
   const [show, setShow] = useState(false);
   const q = E.question(s, l.questionId);
   return (
-    <div className="border-b border-line p-5" style={{ background: 'linear-gradient(120deg, #22e3ff22, transparent 60%)' }}>
+    <div className="relative overflow-hidden border-b border-white/5 p-5" style={{ background: 'linear-gradient(120deg, #22e3ff22, #8b5cff14 45%, transparent 70%)' }}>
       <div className="flex flex-wrap items-center gap-2">
         <DiffChip d={l.difficulty} />
         {l.mode === 'mobile' && <span className="rounded bg-info/15 px-2 py-0.5 text-xs font-bold text-info">📱 PHONE BIDDING</span>}
         {l.practice && <span className="rounded bg-panel-2 px-2 py-0.5 text-xs font-bold">PRACTICE: dummy money</span>}
       </div>
-      <h2 className="mt-2 font-[family-name:var(--font-display)] text-[clamp(28px,3.6vw,50px)] font-bold uppercase leading-none">{E.lotLabel(l)} · {l.title}</h2>
+      <h2 key={l.id} className="a-flip mt-2 font-[family-name:var(--font-display)] text-[clamp(28px,3.6vw,50px)] font-bold uppercase leading-none"><span className="cyan-text">{E.lotLabel(l)}</span> · {l.title}</h2>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
         {l.category && <span>{l.category}</span>}
         {l.kind !== 'crowd' && <span>Base <b className="text-gold">{E.money(l.base)}</b></span>}
@@ -270,9 +271,9 @@ function LotControl() {
   const { s } = useHost();
   const l = E.curLot(s)!;
   return (
-    <div className="panel overflow-hidden">
+    <div className="panel hero-border a-up overflow-hidden">
       <LotHeader l={l} />
-      <div className="p-5">
+      <div key={l.status} className="a-up p-5">
         {l.status === 'auction' && <AuctionCtl l={l} />}
         {l.status === 'settlement' && <SettleCtl l={l} />}
         {l.status === 'sold' && <SoldCtl l={l} />}
@@ -379,7 +380,7 @@ function SoldCtl({ l }: { l: Lot }) {
   const { s, act } = useHost();
   return (
     <div className="text-center">
-      <div className="font-[family-name:var(--font-display)] text-5xl font-bold gold-text">SOLD! 🔨</div>
+      <div className="a-slam font-[family-name:var(--font-display)] text-6xl font-bold gold-text">SOLD! 🔨</div>
       <div className="mt-2 flex items-center justify-center gap-3 text-2xl"><TeamBadge no={l.owner} size="lg" /> <b>{E.teamName(s, l.owner!)}</b> for <b className="num">{E.money(l.price ?? 0)}</b></div>
       <p className="mt-2 text-sm text-info">The question goes to their phone only. The projector shows it with the answer when the timer ends.</p>
       <p className="mt-1 text-sm text-muted">Team {l.owner} now has {E.money(E.purseOf(s, l.owner!, l.practice))} left.</p>
@@ -457,7 +458,7 @@ function ResultsCtl({ l }: { l: Lot }) {
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <Label>Correct answer</Label>
-          <div className="font-[family-name:var(--font-display)] text-4xl font-bold text-ok">{r.answer}</div>
+          <div className="a-pop font-[family-name:var(--font-display)] text-4xl font-bold text-ok glow-ok">{r.answer}</div>
           {r.explain && <p className="mt-1 text-muted">{r.explain}</p>}
           {r.ownerCorrect !== null && <p className="mt-2">{E.teamName(s, l.owner!)} (T{l.owner}): <b className={r.ownerCorrect ? 'text-ok' : 'text-live'}>{r.ownerCorrect ? 'correct' : 'wrong or no answer'}</b>{r.stealTried ? ' · then opened to everyone' : ''}</p>}
           <p className="mt-1 text-sm text-dim">{r.submitted} answers · {r.correct} correct</p>
@@ -487,8 +488,8 @@ function FinalPanel() {
   const rows = E.finalRows(s);
   const steps = ['Leaderboard hidden', 'Reveal 3rd place', 'Reveal runner-up', 'Reveal champions'];
   return (
-    <div className="panel p-6">
-      <h2 className="font-[family-name:var(--font-display)] text-4xl font-bold uppercase">Final results</h2>
+    <div className="panel hero-border a-up p-6" style={{ ['--hb1' as string]: '#ffc83d' }}>
+      <h2 className="font-[family-name:var(--font-display)] text-4xl font-bold uppercase"><span className="gold-text">Final</span> results 🏆</h2>
       <p className="text-muted">Ranked on points only (money left in the purse does not count). Ties: more correct answers, then whoever reached the score first.</p>
       <p className="mt-1 text-sm text-info">Every team's memories (pass, question cards, scorecard, LinkedIn post) are unlocked on their phones now.</p>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -540,14 +541,14 @@ function BoardPanel() {
         <h3 className="font-[family-name:var(--font-display)] text-xl font-bold uppercase">{s.stage === 'practice' ? 'Practice standings' : 'Standings'}</h3>
         <span className="label">pts · purse</span>
       </div>
-      <div className="mt-2 flex max-h-[340px] flex-col gap-1 overflow-auto scroll-thin">
+      <div className="stagger mt-2 flex max-h-[340px] flex-col gap-1 overflow-auto scroll-thin">
         {rows.length === 0 && <p className="text-sm text-muted">No teams yet.</p>}
         {rows.map((r) => (
           <div key={r.team} className={cx('grid grid-cols-[1.8rem_auto_1fr_auto_auto] items-center gap-2 rounded-lg px-2 py-1 text-sm', r.rank <= 3 ? 'bg-gold/10' : 'bg-panel-2/50')}>
             <span className="font-bold text-muted num">{r.rank}</span>
             <span className={cx('h-2 w-2 rounded-full', online.has(r.team) ? 'bg-ok' : 'bg-line-2')} />
             <span className="min-w-0 truncate font-semibold"><span className="text-dim">T{r.team}</span> {r.name}</span>
-            <span className="text-right font-bold num">{r.points}</span>
+            <RollNumber value={r.points} className="text-right font-bold" />
             <span className="w-20 text-right text-muted num">{E.money(r.purse)}</span>
           </div>
         ))}

@@ -23,7 +23,7 @@ const SIZES = {
 
 export function Btn({ variant = 'subtle', size = 'md', className, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof SIZES }) {
   return (
-    <button {...rest} className={cx('inline-flex items-center justify-center whitespace-nowrap select-none transition active:scale-[.97] disabled:opacity-40 disabled:active:scale-100', VARIANTS[variant], SIZES[size], className)}>
+    <button {...rest} className={cx('inline-flex items-center justify-center whitespace-nowrap select-none transition active:scale-[.97] disabled:opacity-40 disabled:active:scale-100', VARIANTS[variant], SIZES[size], `btn-v btn-${variant} btn-${size}`, className)}>
       {children}
     </button>
   );
