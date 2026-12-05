@@ -83,6 +83,7 @@ A huge thank you to everyone who made this experience possible and for investing
 @Kirit Balasubramaniam
 @Venkatesan Ramadass
 @Nishanth S
+@Hari Krishnan
 
 @Hexaware Technologies
 @Mavericks 360 from Hexaware
