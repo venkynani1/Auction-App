@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useServerNow } from './fb';
-import { ROUND_META } from './engine';
+import { bidLadder, money, ROUND_META } from './engine';
 import { cx } from '../components/ui';
 
 /** Seconds left until a server-time deadline, as a glowing ring that pulses in the last seconds. */
@@ -33,6 +33,32 @@ export function Countdown({ deadline, total, size = 120, label }: { deadline: nu
           <div key={danger ? secs : 'n'} className={cx('font-[family-name:var(--font-display)] font-bold leading-none num', danger && 'animate-count')} style={{ fontSize: size * 0.36, color: secs <= 3 ? color : undefined, textShadow: `0 0 ${size * 0.12}px ${color}88` }}>{secs}</div>
           {label && <div className="label mt-0.5" style={{ fontSize: Math.max(9, size * 0.07), color: secs === 0 ? color : undefined }}>{secs === 0 ? 'TIME UP' : label}</div>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How bids go up, shown to everyone: the rule in words plus the next few bids, the first one highlighted.
+ * `from` = the next valid bid (the opening price when nobody has bid yet).
+ */
+export function BidLadder({ grid, from, n = 6, big = false, className }: { grid: { inc: number; incCr: number }; from: number; n?: number; big?: boolean; className?: string }) {
+  const steps = bidLadder(grid, from, n);
+  return (
+    <div className={cx('min-w-0', className)}>
+      <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-muted', big ? 'text-[clamp(13px,1.25vw,22px)]' : 'text-xs')}>
+        <span>Up to ₹1 Cr: <b className="text-fg">+{money(grid.inc)}</b> a bid</span>
+        <span className="text-dim">·</span>
+        <span>From ₹1 Cr: <b className="text-fg">+₹{grid.incCr / 100} Cr</b> (1.25 → 1.5 → 1.75 Cr…)</span>
+      </div>
+      <div className={cx('mt-1.5 flex flex-wrap items-center', big ? 'gap-[.6vw]' : 'gap-1.5')}>
+        {steps.map((v, i) => (
+          <span key={v} className={cx('a-pop inline-flex items-center rounded-xl border font-[family-name:var(--font-display)] font-bold num', big ? 'px-[.9vw] py-[.5vh] text-[clamp(16px,1.7vw,32px)]' : 'px-2.5 py-1 text-sm',
+            i === 0 ? 'border-gold bg-gold/15 text-gold shadow-[0_0_24px_-6px_#ffc83d]' : 'border-line-2 bg-ink/40 text-muted')} style={{ animationDelay: `${i * 0.05}s` }}>
+            {i === 0 && <span className={cx('mr-1.5 font-[family-name:var(--font-body)] font-semibold uppercase tracking-wider', big ? 'text-[.55em]' : 'text-[10px]')}>Next</span>}{money(v)}
+          </span>
+        ))}
+        <span className="text-dim">…</span>
       </div>
     </div>
   );

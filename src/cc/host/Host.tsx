@@ -290,6 +290,9 @@ function AuctionCtl({ l }: { l: Lot }) {
   const c = s.cur!;
   const [vt, setVt] = useState('');
   const [va, setVa] = useState('');
+  const [vu, setVu] = useState<'L' | 'Cr'>('L');
+  const vLakh = va ? E.parsePrice(va, vu) : null;
+  const vNext = E.bidLadder(s.cfg, c.verbal?.amount ? E.nextBid(s.cfg, c.verbal.amount) : l.base, 6);
   return (
     <div className="grid gap-5 md:grid-cols-[auto_1fr] md:items-center">
       <Countdown deadline={c.deadline} total={s.cfg.auctionSec} size={170} label="BIDDING" />
@@ -308,13 +311,17 @@ function AuctionCtl({ l }: { l: Lot }) {
         ) : (
           <div>
             <p className="text-lg">Teams bid <b>out loud</b>. Run the auction; when time's up, enter the winner and final price.</p>
+            <p className="mt-1 text-sm text-muted">Bids: {E.stepText(s.cfg)}. Teams see the next bids on the projector and their phones.</p>
             <details className="mt-3">
               <summary className="cursor-pointer text-sm font-semibold text-info">Optional: show the current verbal bid on screen</summary>
-              <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act((x) => E.setVerbal(x, vt ? Number(vt) : null, va ? Number(va) : null)); }}>
+              <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act((x) => E.setVerbal(x, vt ? Number(vt) : null, vLakh)); }}>
                 <Field label="Team"><input id="verbal-team" className="field !w-24 num" inputMode="numeric" value={vt} onChange={(e) => setVt(e.target.value)} /></Field>
-                <Field label="Bid (lakh)"><input id="verbal-amt" className="field !w-28 num" inputMode="numeric" value={va} onChange={(e) => setVa(e.target.value)} /></Field>
-                <Btn size="md" variant="subtle">Show</Btn>
+                <Field label={`Bid${vLakh ? ` = ${E.money(vLakh)}` : ' (lakh or Cr)'}`}><PriceInput id="verbal-amt" value={va} onChange={setVa} unit={vu} setUnit={setVu} /></Field>
+                <Btn size="md" variant="subtle" disabled={!!va && vLakh === null}>Show</Btn>
               </form>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">Next bids:
+                {vNext.map((v) => <button key={v} type="button" className="rounded-lg border border-line-2 px-2 py-1 font-semibold text-fg hover:border-info" onClick={() => { const [x, u] = asInput(v); setVa(x); setVu(u); }}>{E.money(v)}</button>)}
+              </div>
             </details>
           </div>
         )}
@@ -328,13 +335,33 @@ function AuctionCtl({ l }: { l: Lot }) {
   );
 }
 
+/** Type a price in lakhs (45) or crores (1.25): a unit switch, or "L" / "Cr" typed after the number. */
+function PriceInput({ id, value, onChange, unit, setUnit, big }: { id: string; value: string; onChange: (v: string) => void; unit: 'L' | 'Cr'; setUnit: (u: 'L' | 'Cr') => void; big?: boolean }) {
+  return (
+    <div className="flex gap-1.5">
+      <input id={id} className={cx('field num min-w-0', big && '!h-16 text-center font-[family-name:var(--font-display)] text-4xl font-bold')} inputMode="decimal" autoComplete="off"
+        placeholder={unit === 'Cr' ? 'e.g. 1.25' : 'e.g. 45'} value={value}
+        onChange={(e) => { const v = e.target.value.replace(/[^\d.a-zA-Z ₹]/g, ''); onChange(v); if (/\./.test(v) && unit === 'L') setUnit('Cr'); }} />
+      <div className={cx('grid shrink-0 overflow-hidden rounded-xl border border-line-2', big ? 'w-20 grid-rows-2' : 'grid-cols-2')}>
+        {(['L', 'Cr'] as const).map((u) => (
+          <button key={u} type="button" onClick={() => setUnit(u)} aria-pressed={unit === u} className={cx('px-2.5 text-sm font-bold transition-colors', unit === u ? 'bg-info text-ink' : 'text-muted hover:bg-white/5')}>{u === 'L' ? 'Lakh' : 'Cr'}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+const asInput = (lakh: number): [string, 'L' | 'Cr'] => (lakh >= 100 ? [String(+(lakh / 100).toFixed(2)), 'Cr'] : [String(lakh), 'L']);
+
 function SettleCtl({ l }: { l: Lot }) {
   const { s, act } = useHost();
   const high = s.cur!.high;
   const [team, setTeam] = useState(high ? String(high.team) : s.cur?.verbal?.team ? String(s.cur.verbal.team) : '');
-  const [price, setPrice] = useState(high ? String(high.amount) : s.cur?.verbal?.amount ? String(s.cur.verbal.amount) : String(l.base));
+  const start = asInput(high ? high.amount : s.cur?.verbal?.amount ? s.cur.verbal.amount : l.base);
+  const [price, setPriceText] = useState(start[0]);
+  const [unit, setUnit] = useState<'L' | 'Cr'>(start[1]);
+  const setPrice = (lakh: string) => { const [v, u] = asInput(Number(lakh)); setPriceText(v); setUnit(u); };
   const [reason, setReason] = useState('');
-  const tNo = Number(team), p = Math.round(Number(price));
+  const tNo = Number(team), p = E.parsePrice(price, unit) ?? NaN;
   const t = s.teams[tNo];
   const purse = t?.members ? E.purseOf(s, tNo, l.practice) : null;
   const differs = l.mode === 'mobile' && (!high || high.team !== tNo || high.amount !== p);
@@ -352,8 +379,8 @@ function SettleCtl({ l }: { l: Lot }) {
       <div className="mb-4 rounded-xl border border-gold/40 bg-gold/10 px-4 py-2 font-semibold text-gold">⏰ Time's up. {l.mode === 'mobile' ? (high ? `Highest phone bid: Team ${high.team}, ${E.money(high.amount)}.` : 'No phone bids.') : 'Enter the winning team and the final price.'}</div>
       <form className="grid gap-4 md:grid-cols-[1fr_1fr_1.2fr]" onSubmit={(e) => { e.preventDefault(); if (!problem) confirm(); }}>
         <Field label="Winning team number"><input id="settle-team" autoFocus className="field !h-16 text-center font-[family-name:var(--font-display)] text-4xl font-bold num" inputMode="numeric" value={team} onChange={(e) => setTeam(e.target.value.replace(/\D/g, ''))} /></Field>
-        <Field label="Final price (lakh)" hint={`${E.money(p || 0)} · ${E.stepText(s.cfg)}`}>
-          <input id="settle-price" className="field !h-16 text-center font-[family-name:var(--font-display)] text-4xl font-bold num" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} />
+        <Field label="Final price (in lakh or Cr)" hint={`${Number.isFinite(p) ? `= ${E.money(p)}` : 'Type e.g. 45 (lakh) or 1.25 (Cr)'} · ${E.stepText(s.cfg)}`}>
+          <PriceInput id="settle-price" big value={price} onChange={setPriceText} unit={unit} setUnit={setUnit} />
         </Field>
         <div className="rounded-xl border border-line bg-ink/50 p-3 text-sm">
           <div className="flex justify-between"><span className="text-muted">Team purse</span><b className="num">{purse === null ? '—' : E.money(purse)}</b></div>
@@ -361,7 +388,7 @@ function SettleCtl({ l }: { l: Lot }) {
           <div className="mt-1 flex justify-between border-t border-line pt-1"><span className="text-muted">Left after sale</span><b className={cx('num', purse !== null && p > purse && 'text-live')}>{purse === null || !p ? '—' : E.money(purse - p)}</b></div>
         </div>
         <div className="flex flex-wrap gap-1.5 md:col-span-3">
-          {[0, 1, 2, 4, 8, 12, 16, 18, 20, 24].map((k) => { const v = E.bidSteps(s.cfg, l.base, k); return <Btn key={k} type="button" size="sm" variant="subtle" onClick={() => setPrice(String(v))}>{E.money(v)}</Btn>; })}
+          {[0, 1, 2, 4, 8, 12, 16, 17, 18, 19, 20, 24].map((k) => { const v = E.bidSteps(s.cfg, l.base, k); return <Btn key={k} type="button" size="sm" variant="subtle" onClick={() => setPrice(String(v))}>{E.money(v)}</Btn>; })}
         </div>
         {l.mode === 'mobile' && differs && (
           <div className="md:col-span-3"><Field label="Override reason (saved in the audit log)"><input id="settle-reason" className="field" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Team 4's phone died mid-auction" /></Field></div>

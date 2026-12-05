@@ -5,7 +5,7 @@ import type { Priv, Pub, PubLot } from './types';
 import { normPriv, normPub } from './types';
 import { ccConfigured, listen, newMemKey, P, placeBid, registerNext, rejoin, setOnline, signIn, startServerClock, submitAnswer, useConnected } from './fb';
 import * as E from './engine';
-import { Backdrop, buzz, CodeBlock, Countdown, DiffChip, RollNumber, useLeft } from './ui';
+import { Backdrop, BidLadder, buzz, CodeBlock, Countdown, DiffChip, RollNumber, useLeft } from './ui';
 import { confetti, ConfettiLayer } from '../components/Confetti';
 import { MemoriesPanel, PassCard, QuestionList, SelfieStep, ShareQR, Steps, useMem } from './Keepsakes';
 import { Btn, cx } from '../components/ui';
@@ -301,9 +301,14 @@ function LotPhone({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLo
       </div>
       <div key={`${l.status}|${pub.q?.win ?? ''}`} className="a-up p-4">
         {l.status === 'auction' && (l.mode === 'mobile' ? <BidPad code={code} pub={pub} l={l} me={me} priv={priv} /> : (
-          <div className="flex items-center gap-4">
-            <Countdown deadline={l.deadline} total={pub.cfg.auctionSec} size={96} />
-            <div><p className="text-xl font-bold text-info glow-cyan"><span className="inline-block a-wiggle" style={{ animationIterationCount: 'infinite', animationDuration: '1.4s' }}>✋</span> Bid out loud</p><p className="text-sm text-muted">Raise your paddle. The host records the winner. You have {priv ? E.money(priv.purse) : '—'}.</p></div>
+          <div>
+            <div className="flex items-center gap-4">
+              <Countdown deadline={l.deadline} total={pub.cfg.auctionSec} size={96} />
+              <div><p className="text-xl font-bold text-info glow-cyan"><span className="inline-block a-wiggle" style={{ animationIterationCount: 'infinite', animationDuration: '1.4s' }}>✋</span> Bid out loud</p><p className="text-sm text-muted">Raise your paddle. The host records the winner. You have {priv ? E.money(priv.purse) : '—'}.</p></div>
+            </div>
+            {l.verbal?.amount ? <p className="mt-3 text-center text-sm">Current bid: <b className="text-gold">{E.money(l.verbal.amount)}</b>{l.verbal.team ? <> by <b>{pub.names[String(l.verbal.team)] ?? `Team ${l.verbal.team}`}</b></> : null}</p> : null}
+            <BidLadder className="mt-3 rounded-xl bg-ink/40 p-3" grid={{ inc: pub.cfg.inc, incCr: pub.cfg.incCr ?? 25 }} n={5}
+              from={l.verbal?.amount ? E.nextBid({ inc: pub.cfg.inc, incCr: pub.cfg.incCr ?? 25 }, l.verbal.amount) : l.base} />
           </div>
         ))}
         {l.status === 'settlement' && <p className="flex items-center justify-center gap-2 text-center text-lg font-semibold"><span className="a-slam inline-block">⏰</span> Time's up. Confirming the sale <span className="typing text-gold"><span /><span /><span /></span></p>}
@@ -343,7 +348,7 @@ function BidPad({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLot;
   const quick = useMemo(() => [min, E.bidSteps(grid, min, 1), E.bidSteps(grid, min, 2), E.bidSteps(grid, min, 4)], [min, grid.inc, grid.incCr]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (pick !== null && pick < min) setPick(null); }, [min, pick]);
   const valid = (a: number) => a >= min && a <= purse && E.onBidGrid(grid, a, l.base);
-  const customLakh = Math.round(Number(custom) * 100);
+  const customLakh = E.parsePrice(custom, 'L') ?? -1;
   const send = async () => {
     if (pick === null) return;
     setBusy(true);
@@ -362,6 +367,7 @@ function BidPad({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLot;
           <div className="text-xs text-muted">Your purse {E.money(purse)}</div>
         </div>
       </div>
+      {left > 0 && <BidLadder className="mt-3 rounded-xl bg-ink/40 p-3" grid={grid} from={min} n={5} />}
       {left > 0 && !leading && (
         <>
           <div className="mt-4 grid grid-cols-2 gap-2">
@@ -372,10 +378,11 @@ function BidPad({ code, pub, l, me, priv }: { code: string; pub: Pub; l: PubLot;
             ))}
           </div>
           <div className="mt-2 flex gap-2">
-            <input id="p-custom" className="field num" inputMode="decimal" placeholder="Custom amount in ₹ Cr, e.g. 0.45 or 1.75" value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ''))} />
+            <input id="p-custom" className="field num" inputMode="decimal" placeholder="Your amount: e.g. 45 (lakh) or 1.25 (Cr)" value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.a-zA-Z ]/g, ''))} />
             <Btn variant="subtle" disabled={!custom || !valid(customLakh)} onClick={() => setPick(customLakh)}>Set</Btn>
           </div>
-          {custom && !valid(customLakh) && <p className="mt-1 text-xs text-warn">{customLakh > purse ? 'More than your purse.' : customLakh < min ? `At least ${E.money(min)}.` : `Use ${E.stepText(grid)}.`}</p>}
+          {custom && valid(customLakh) && <p className="mt-1 text-xs text-ok">= {E.money(customLakh)}</p>}
+          {custom && !valid(customLakh) && <p className="mt-1 text-xs text-warn">{customLakh < 0 ? 'Type a number, e.g. 45 (lakh) or 1.25 (Cr).' : customLakh > purse ? 'More than your purse.' : customLakh < min ? `At least ${E.money(min)}.` : `Use ${E.stepText(grid)}.`}</p>}
           <Btn variant="gold" size="xl" className="mt-3 w-full" disabled={pick === null || busy || !valid(pick)} onClick={send}>{pick === null ? 'Choose an amount' : `CONFIRM BID ${E.money(pick)}`}</Btn>
         </>
       )}

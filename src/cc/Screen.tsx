@@ -5,7 +5,7 @@ import type { Pub, PubLot, PubRow } from './types';
 import { normPub } from './types';
 import { ccConfigured, joinLink, listen, P, signIn, startServerClock, useConnected, useServerNow } from './fb';
 import * as E from './engine';
-import { Backdrop, clock, CodeBlock, Countdown, DiffChip, QR, RollNumber } from './ui';
+import { Backdrop, BidLadder, clock, CodeBlock, Countdown, DiffChip, QR, RollNumber } from './ui';
 import { cx } from '../components/ui';
 import { confetti, ConfettiLayer } from '../components/Confetti';
 import { play, unlockAudio, type Sfx } from '../lib/sound';
@@ -230,10 +230,14 @@ function Phase({ pub, l }: { pub: Pub; l: PubLot }) {
               {l.verbal?.amount ? <BigTeam pub={pub} no={l.verbal.team} amount={l.verbal.amount} /> : (
                 <>
                   <p className={cx(DISPLAY, 'flex items-center gap-3 text-[clamp(28px,3.4vw,64px)] font-bold uppercase text-info glow-cyan')}><span className="inline-block a-wiggle" style={{ animationIterationCount: 'infinite', animationDuration: '1.4s' }}>✋</span> Bid out loud</p>
-                  <p className="mt-1 text-[clamp(16px,1.6vw,28px)] text-muted">Raise your paddle and shout your bid. {E.stepText({ inc: pub.cfg.inc, incCr: pub.cfg.incCr })}.</p>
+                  <p className="mt-1 text-[clamp(16px,1.6vw,28px)] text-muted">Raise your paddle and shout your bid.</p>
                 </>
               )}
             </div>
+          )}
+          {l.kind !== 'jackpot' && (
+            <BidLadder big grid={{ inc: pub.cfg.inc, incCr: pub.cfg.incCr }}
+              from={l.mode === 'mobile' ? (l.minBid ?? l.base) : l.verbal?.amount ? E.nextBid({ inc: pub.cfg.inc, incCr: pub.cfg.incCr }, l.verbal.amount) : l.base} />
           )}
           {vaultSealed && <VaultDoor />}
         </div>

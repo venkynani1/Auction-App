@@ -58,6 +58,27 @@ export function bidSteps(cfg: Pick<Config, 'inc' | 'incCr'>, from: number, k: nu
   for (let i = 0; i < k; i++) a = nextBid(cfg, a);
   return a;
 }
+/** The next `n` bids teams can make, starting at `from` (inclusive). */
+export function bidLadder(cfg: Pick<Config, 'inc' | 'incCr'>, from: number, n: number) {
+  const out = [from];
+  while (out.length < n) out.push(nextBid(cfg, out[out.length - 1]!));
+  return out;
+}
+
+/**
+ * A price the host typed, in lakhs. "45", "45 L", "45 lakh" = ₹45 L; "1.25", "1.25 Cr", "2 crore" = crores.
+ * Without a unit, `unit` decides; a number with a decimal point is always crores (nobody bids ₹45.5 L).
+ */
+export function parsePrice(text: string, unit: 'L' | 'Cr'): number | null {
+  const t = text.trim().toLowerCase().replace(/[₹,\s]/g, '');
+  const m = /^(\d+(?:\.\d+)?|\.\d+)(cr|crore|crores|c|l|lakh|lakhs|lac|lacs|lk)?$/.exec(t);
+  if (!m) return null;
+  const v = Number(m[1]);
+  const u = m[2] ? (m[2].startsWith('c') ? 'Cr' : 'L') : m[1]!.includes('.') ? 'Cr' : unit;
+  const lakh = u === 'Cr' ? v * 100 : v;
+  return Number.isFinite(lakh) ? Math.round(lakh) : null;
+}
+
 export const stepText = (cfg: Pick<Config, 'inc' | 'incCr'>) => `${money(cfg.inc)} steps below ₹1 Cr, then ₹${stepCr(cfg) / 100} Cr steps`;
 
 /** Base price and reward for a question of this difficulty. */
